@@ -52,9 +52,14 @@ abstract class Notifier {
 /// - Linux: não existe agendador de avisos no sistema; o app conta o tempo
 ///   enquanto está aberto (pode estar minimizado) e mostra na hora.
 class SystemNotifier implements Notifier {
-  SystemNotifier({DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
+  SystemNotifier({DateTime Function()? clock, this.onOpen})
+    : _clock = clock ?? DateTime.now;
 
   final DateTime Function() _clock;
+
+  /// Clicaram num aviso com o app rodando (ex.: trazer a janela de volta da
+  /// bandeja no Linux).
+  final void Function()? onOpen;
   final _plugin = FlutterLocalNotificationsPlugin();
 
   /// O que já foi entregue ao sistema, por número. `null` até a primeira
@@ -88,6 +93,7 @@ class SystemNotifier implements Notifier {
             guid: '38e2077c-bcd5-4dff-809c-66b016567507',
           ),
         ),
+        onDidReceiveNotificationResponse: (_) => onOpen?.call(),
       );
       _ready = ok ?? true;
     } on Object {
