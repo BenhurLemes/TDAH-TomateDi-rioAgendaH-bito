@@ -4,6 +4,8 @@ import 'data/agenda_repository.dart';
 import 'data/diary_repository.dart';
 import 'data/tag_repository.dart';
 import 'features/home/home_shell.dart';
+import 'features/pomodoro/pomodoro_controller.dart';
+import 'features/pomodoro/pomodoro_scope.dart';
 import 'features/sync/sync_controller.dart';
 import 'features/tags/tag_scope.dart';
 
@@ -14,6 +16,7 @@ class TdahApp extends StatelessWidget {
     required this.diary,
     required this.tags,
     required this.sync,
+    required this.pomodoro,
   });
 
   /// Dá acesso aos eventos e às tasks (`agenda.tasks`).
@@ -28,6 +31,9 @@ class TdahApp extends StatelessWidget {
   /// Sincronização por pasta (Syncthing).
   final SyncController sync;
 
+  /// Temporizador do pomodoro (fica disponível pelo [PomodoroScope]).
+  final PomodoroController pomodoro;
+
   @override
   Widget build(BuildContext context) {
     ThemeData theme(Brightness b) => ThemeData(
@@ -37,17 +43,25 @@ class TdahApp extends StatelessWidget {
       ),
     );
 
-    return TagScope(
-      repo: tags,
-      child: MaterialApp(
-        title: 'TDAH',
-        debugShowCheckedModeBanner: false,
-        theme: theme(Brightness.light),
-        darkTheme: theme(Brightness.dark),
-        locale: const Locale('pt', 'BR'),
-        supportedLocales: const [Locale('pt', 'BR')],
-        localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        home: HomeShell(agenda: agenda, diary: diary, sync: sync),
+    return PomodoroScope(
+      controller: pomodoro,
+      child: TagScope(
+        repo: tags,
+        child: MaterialApp(
+          title: 'TDAH',
+          debugShowCheckedModeBanner: false,
+          theme: theme(Brightness.light),
+          darkTheme: theme(Brightness.dark),
+          locale: const Locale('pt', 'BR'),
+          supportedLocales: const [Locale('pt', 'BR')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: HomeShell(
+            agenda: agenda,
+            diary: diary,
+            sync: sync,
+            pomodoro: pomodoro,
+          ),
+        ),
       ),
     );
   }

@@ -80,6 +80,24 @@ class TaskRepository {
   Future<Task?> getById(int id) =>
       (_db.select(_db.tasks)..where((t) => t.id.equals(id))).getSingleOrNull();
 
+  /// Acompanha uma task (some com `null` se for apagada).
+  Stream<Task?> watchById(int id) => (_db.select(
+    _db.tasks,
+  )..where((t) => t.id.equals(id))).watchSingleOrNull();
+
+  /// Soma um bloco de foco (pomodoro) feito na task. Atualiza o `updatedAt`
+  /// para a contagem chegar aos outros aparelhos.
+  Future<void> addCompletedPomodoro(int id) => _db.transaction(() async {
+    final task = await getById(id);
+    if (task == null) return;
+    await (_db.update(_db.tasks)..where((t) => t.id.equals(id))).write(
+      TasksCompanion(
+        completedPomodoros: Value(task.completedPomodoros + 1),
+        updatedAt: Value(_clock()),
+      ),
+    );
+  });
+
   Future<int> add({
     required String title,
     String? notes,

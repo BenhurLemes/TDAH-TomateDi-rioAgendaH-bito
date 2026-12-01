@@ -7,9 +7,11 @@ import 'package:tdah_app/app.dart';
 import 'package:tdah_app/data/agenda_repository.dart';
 import 'package:tdah_app/data/database.dart';
 import 'package:tdah_app/data/diary_repository.dart';
+import 'package:tdah_app/data/pomodoro_repository.dart';
 import 'package:tdah_app/data/sync_repository.dart';
 import 'package:tdah_app/data/tag_repository.dart';
 import 'package:tdah_app/data/task_repository.dart';
+import 'package:tdah_app/features/pomodoro/pomodoro_controller.dart';
 import 'package:tdah_app/features/sync/sync_controller.dart';
 
 void main() {
@@ -37,6 +39,7 @@ void main() {
         diary: DiaryRepository(db),
         tags: TagRepository(db),
         sync: SyncController(SyncRepository(db, deviceName: 'teste')),
+        pomodoro: PomodoroController(PomodoroRepository(db, tasks)),
       ),
     );
     await settle(tester);
