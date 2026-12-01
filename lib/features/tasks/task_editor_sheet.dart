@@ -3,8 +3,10 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/database.dart';
+import '../../data/tag_repository.dart';
 import '../../data/task_repository.dart';
 import '../agenda/recurrence_picker.dart';
+import '../tags/tag_widgets.dart';
 
 /// O que aconteceu no editor.
 enum EditorResult { saved, deleted }
@@ -41,7 +43,7 @@ class TaskEditorSheet extends StatefulWidget {
   State<TaskEditorSheet> createState() => _TaskEditorSheetState();
 }
 
-class _TaskEditorSheetState extends State<TaskEditorSheet> {
+class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
   late final TextEditingController _title;
   late final TextEditingController _notes;
   late TaskPriority _priority;
@@ -51,6 +53,12 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> {
   Recurrence? _recurrence;
 
   bool get _isNew => widget.task == null;
+
+  @override
+  TagTarget get tagTarget => TagTarget.task;
+
+  @override
+  int? get tagItemId => widget.task?.id;
 
   @override
   void initState() {
@@ -109,8 +117,9 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> {
     final title = _title.text.trim();
     if (title.isEmpty) return;
     final t = widget.task;
+    final int id;
     if (t == null) {
-      await widget.repo.add(
+      id = await widget.repo.add(
         title: title,
         notes: _notes.text,
         priority: _priority,
@@ -120,6 +129,7 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> {
         recurrence: _recurrence,
       );
     } else {
+      id = t.id;
       await widget.repo.save(
         t.copyWith(
           title: title,
@@ -132,6 +142,7 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> {
         ),
       );
     }
+    await saveTags(id);
     if (mounted) Navigator.pop(context, EditorResult.saved);
   }
 
@@ -222,6 +233,8 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> {
                 ),
               ],
             ),
+            const SizedBox(height: 12),
+            TagSelector(selected: tagIds, onChanged: setTagIds),
             const SizedBox(height: 16),
             Text('Prioridade', style: Theme.of(context).textTheme.labelLarge),
             const SizedBox(height: 8),

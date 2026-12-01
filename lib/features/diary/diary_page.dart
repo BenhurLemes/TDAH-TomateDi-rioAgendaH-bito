@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/database.dart';
 import '../../data/diary_repository.dart';
+import '../../data/tag_repository.dart';
+import '../tags/tag_widgets.dart';
 import 'diary_editor_page.dart';
 
 /// Lista das entradas do diário, as mais recentes primeiro.
@@ -234,6 +236,11 @@ class DiaryEntryCard extends StatelessWidget {
                               fontStyle: FontStyle.italic,
                             )
                           : null,
+                    ),
+                    TagPills(
+                      target: TagTarget.diary,
+                      itemId: entry.id,
+                      padding: const EdgeInsets.only(top: 6),
                     ),
                   ],
                 ),

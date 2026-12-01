@@ -6,6 +6,7 @@ import 'data/agenda_repository.dart';
 import 'data/database.dart';
 import 'data/diary_repository.dart';
 import 'data/sync_repository.dart';
+import 'data/tag_repository.dart';
 import 'data/task_repository.dart';
 import 'features/sync/sync_controller.dart';
 
@@ -19,6 +20,7 @@ Future<void> main() async {
     TdahApp(
       agenda: AgendaRepository(db, TaskRepository(db)),
       diary: DiaryRepository(db),
+      tags: TagRepository(db),
       sync: sync,
     ),
   );

@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/database.dart';
 import '../../data/diary_repository.dart';
+import '../../data/tag_repository.dart';
+import '../tags/tag_widgets.dart';
 
 /// O que o editor devolve para a lista.
 sealed class DiaryEditorResult {
@@ -38,7 +40,7 @@ class DiaryEditorPage extends StatefulWidget {
   State<DiaryEditorPage> createState() => _DiaryEditorPageState();
 }
 
-class _DiaryEditorPageState extends State<DiaryEditorPage> {
+class _DiaryEditorPageState extends State<DiaryEditorPage> with ItemTagsMixin {
   final _controller = TextEditingController();
   DateTime? _writtenAt;
   bool _loaded = false;
@@ -47,6 +49,18 @@ class _DiaryEditorPageState extends State<DiaryEditorPage> {
   Timer? _debounce;
 
   static const _saveDelay = Duration(milliseconds: 800);
+
+  @override
+  TagTarget get tagTarget => TagTarget.diary;
+
+  @override
+  int? get tagItemId => widget.entryId;
+
+  /// No diário as tags valem na hora (como o texto).
+  void _changeTags(Set<int> ids) {
+    setTagIds(ids);
+    saveTags(widget.entryId);
+  }
 
   @override
   void initState() {
@@ -181,22 +195,40 @@ class _DiaryEditorPageState extends State<DiaryEditorPage> {
                 // Em telas largas, uma coluna confortável de ler.
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 760),
-                  child: TextField(
-                    controller: _controller,
-                    autofocus: widget.isNew,
-                    expands: true,
-                    maxLines: null,
-                    minLines: null,
-                    keyboardType: TextInputType.multiline,
-                    textCapitalization: TextCapitalization.sentences,
-                    textAlignVertical: TextAlignVertical.top,
-                    style: theme.textTheme.bodyLarge?.copyWith(height: 1.5),
-                    decoration: const InputDecoration(
-                      hintText: 'Como foi o dia? Escreva o que quiser…',
-                      border: InputBorder.none,
-                      contentPadding: EdgeInsets.fromLTRB(20, 16, 20, 24),
-                    ),
-                    onChanged: _onChanged,
+                  child: Column(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _controller,
+                          autofocus: widget.isNew,
+                          expands: true,
+                          maxLines: null,
+                          minLines: null,
+                          keyboardType: TextInputType.multiline,
+                          textCapitalization: TextCapitalization.sentences,
+                          textAlignVertical: TextAlignVertical.top,
+                          style: theme.textTheme.bodyLarge?.copyWith(
+                            height: 1.5,
+                          ),
+                          decoration: const InputDecoration(
+                            hintText: 'Como foi o dia? Escreva o que quiser…',
+                            border: InputBorder.none,
+                            contentPadding: EdgeInsets.fromLTRB(20, 16, 20, 24),
+                          ),
+                          onChanged: _onChanged,
+                        ),
+                      ),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                          child: TagSelector(
+                            selected: tagIds,
+                            onChanged: _changeTags,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),

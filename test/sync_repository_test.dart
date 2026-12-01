@@ -7,6 +7,7 @@ import 'package:tdah_app/data/agenda_repository.dart';
 import 'package:tdah_app/data/database.dart';
 import 'package:tdah_app/data/diary_repository.dart';
 import 'package:tdah_app/data/sync_repository.dart';
+import 'package:tdah_app/data/tag_repository.dart';
 import 'package:tdah_app/data/task_repository.dart';
 
 /// Um "aparelho": banco próprio, relógio próprio, mesma pasta.
@@ -16,6 +17,7 @@ class Device {
     tasks = TaskRepository(db, clock: () => now);
     agenda = AgendaRepository(db, tasks, clock: () => now);
     diary = DiaryRepository(db, clock: () => now);
+    tags = TagRepository(db, clock: () => now);
     sync = SyncRepository(db, clock: () => now, deviceName: name);
     _folder = folder.path;
   }
@@ -24,6 +26,7 @@ class Device {
   late final TaskRepository tasks;
   late final AgendaRepository agenda;
   late final DiaryRepository diary;
+  late final TagRepository tags;
   late final SyncRepository sync;
   late final String _folder;
   DateTime now = DateTime(2026, 12, 1, 10);
@@ -200,6 +203,55 @@ void main() {
     expect(await b.allDiary(), isEmpty);
   });
 
+  test('tags e as ligações passam para o outro aparelho', () async {
+    final taskId = await a.tasks.add(title: 'relatório');
+    final entryId = await a.diary.add(body: 'cansado');
+    final work = await a.tags.create('Trabalho');
+    final mood = await a.tags.create('Humor');
+    a.tick();
+    await a.tags.setTags(TagTarget.task, taskId, [work]);
+    await a.tags.setTags(TagTarget.diary, entryId, [work, mood]);
+    await roundTrip();
+
+    final taskB = (await b.allTasks()).single;
+    final entryB = (await b.allDiary()).single;
+    expect((await b.tags.tagsOf(TagTarget.task, taskB.id)).map((t) => t.name), [
+      'Trabalho',
+    ]);
+    expect(
+      (await b.tags.tagsOf(TagTarget.diary, entryB.id)).map((t) => t.name),
+      ['Humor', 'Trabalho'],
+    );
+
+    // Renomear no B chega no A; apagar no A some no B (e sai dos itens).
+    b.tick();
+    final workB = (await b.tags.findByName('trabalho'))!;
+    await b.tags.update(workB.id, name: 'Serviço');
+    await b.sync.syncNow();
+    await a.sync.syncNow();
+    expect((await a.tags.getById(work))!.name, 'Serviço');
+
+    a.tick();
+    await a.tags.delete(mood);
+    await roundTrip();
+    expect(
+      (await b.tags.tagsOf(TagTarget.diary, entryB.id)).map((t) => t.name),
+      ['Serviço'],
+    );
+    expect((await b.db.select(b.db.tags).get()).map((t) => t.name), [
+      'Serviço',
+    ]);
+  });
+
+  test('mesma tag criada nos dois aparelhos vira uma só', () async {
+    await a.tags.create('Saúde');
+    await b.tags.create('saúde');
+    await roundTrip();
+    await b.sync.syncNow();
+    expect(await a.db.select(a.db.tags).get(), hasLength(1));
+    expect(await b.db.select(b.db.tags).get(), hasLength(1));
+  });
+
   test('arquivo ilegível vira aviso, sem quebrar', () async {
     await a.tasks.add(title: 'ok');
     await a.sync.syncNow();
@@ -230,7 +282,9 @@ void main() {
       'ALTER TABLE events DROP COLUMN sync_id',
       'DROP TABLE sync_tombstones',
       'DROP TABLE settings',
+      'DROP TABLE diary_tags',
       'DROP TABLE diary_entries',
+      'DROP INDEX tags_sync_id',
       'PRAGMA user_version = 2',
     ]) {
       await v3.customStatement(sql);
