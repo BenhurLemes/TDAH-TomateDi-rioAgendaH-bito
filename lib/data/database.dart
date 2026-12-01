@@ -85,14 +85,25 @@ class Tasks extends Table {
   DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
 }
 
-/// Tag reutilizável por tasks e, no futuro, eventos e diário.
+/// Tag com nome, usada em tasks, eventos e entradas do diário.
+///
+/// O nome não é `UNIQUE` no banco: dois aparelhos podem criar a mesma tag
+/// antes de sincronizar, e a junção não pode quebrar por isso. O
+/// [TagRepository] evita nomes repetidos ao criar e renomear.
 @DataClassName('Tag')
+@TableIndex(name: 'tags_sync_id', columns: {#syncId}, unique: true)
 class Tags extends Table {
   IntColumn get id => integer().autoIncrement()();
-  TextColumn get name => text().withLength(min: 1, max: 50).unique()();
+
+  /// Código do item na sincronização (igual em todos os aparelhos).
+  TextColumn get syncId => text().clientDefault(newSyncId)();
+  TextColumn get name => text().withLength(min: 1, max: 50)();
 
   /// Cor ARGB (ex.: 0xFF4CAF50).
   IntColumn get color => integer().withDefault(const Constant(0xFF9E9E9E))();
+
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
 }
 
 /// Ligação muitos-para-muitos entre tasks e tags.
@@ -159,14 +170,45 @@ class EventTags extends Table {
   Set<Column> get primaryKey => {eventId, tagId};
 }
 
-/// Marca de apagado: lembra que um item (task ou evento) foi apagado, para
+/// Entrada do diário: um "bloco de notas" com data, para desabafos e rotina.
+@DataClassName('DiaryEntry')
+@TableIndex(name: 'diary_sync_id', columns: {#syncId}, unique: true)
+class DiaryEntries extends Table {
+  IntColumn get id => integer().autoIncrement()();
+
+  /// Código do item na sincronização (igual em todos os aparelhos).
+  TextColumn get syncId => text().clientDefault(newSyncId)();
+
+  /// Texto livre. Pode ficar vazio enquanto está sendo escrito.
+  TextColumn get body => text().withDefault(const Constant(''))();
+
+  /// Dia (e hora) a que a entrada se refere. Começa como o momento em que
+  /// foi criada, mas dá para mudar (escrever hoje sobre ontem).
+  DateTimeColumn get writtenAt => dateTime()();
+
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+}
+
+/// Ligação muitos-para-muitos entre entradas do diário e tags.
+class DiaryTags extends Table {
+  IntColumn get entryId =>
+      integer().references(DiaryEntries, #id, onDelete: KeyAction.cascade)();
+  IntColumn get tagId =>
+      integer().references(Tags, #id, onDelete: KeyAction.cascade)();
+
+  @override
+  Set<Column> get primaryKey => {entryId, tagId};
+}
+
+/// Marca de apagado: lembra que um item (task, evento ou entrada do diário) foi apagado, para
 /// que a sincronização apague também nos outros aparelhos em vez de trazer
 /// o item de volta.
 @DataClassName('Tombstone')
 class SyncTombstones extends Table {
   TextColumn get syncId => text()();
 
-  /// `task` ou `event`.
+  /// `task`, `event`, `diary` ou `tag`.
   TextColumn get kind => text()();
   DateTimeColumn get deletedAt => dateTime()();
 
@@ -194,6 +236,8 @@ class Settings extends Table {
     EventTags,
     SyncTombstones,
     Settings,
+    DiaryEntries,
+    DiaryTags,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -201,7 +245,7 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'tdah_app'));
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -232,6 +276,30 @@ class AppDatabase extends _$AppDatabase {
         await m.createIndex(eventsSyncId);
         await m.createTable(syncTombstones);
         await m.createTable(settings);
+      }
+      if (from < 4) {
+        // Diário. Só adiciona, nada é apagado.
+        await m.createTable(diaryEntries);
+        await m.createIndex(diarySyncId);
+      }
+      if (from < 5) {
+        // Tags: código de sincronização, datas e ligação com o diário. A
+        // tabela é refeita (para tirar o UNIQUE do nome) copiando as tags
+        // que já existem; nada é apagado.
+        await customStatement('DROP INDEX IF EXISTS tags_sync_id');
+        await m.alterTable(
+          TableMigration(
+            tags,
+            columnTransformer: {
+              tags.syncId: const CustomExpression<String>(
+                'lower(hex(randomblob(16)))',
+              ),
+            },
+            newColumns: [tags.syncId, tags.createdAt, tags.updatedAt],
+          ),
+        );
+        await m.createIndex(tagsSyncId);
+        await m.createTable(diaryTags);
       }
     },
     beforeOpen: (details) async {

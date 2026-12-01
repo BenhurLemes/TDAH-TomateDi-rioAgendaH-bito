@@ -5,9 +5,11 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../tags/tag_scope.dart';
+import '../tags/tags_page.dart';
 import 'sync_controller.dart';
 
-/// Ajustes: por enquanto, a sincronização por pasta (Syncthing).
+/// Ajustes: tags e sincronização por pasta (Syncthing).
 class SyncPage extends StatelessWidget {
   const SyncPage({super.key, required this.controller});
 
@@ -38,13 +40,29 @@ class _Body extends StatelessWidget {
     final theme = Theme.of(context);
     final result = c.lastResult;
 
+    final tags = TagScope.maybeOf(context);
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        if (tags != null) ...[
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.sell_outlined),
+              title: const Text('Tags'),
+              subtitle: const Text('Criar, renomear e colorir suas tags'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(
+                context,
+              ).push(MaterialPageRoute(builder: (_) => TagsPage(repo: tags))),
+            ),
+          ),
+          const SizedBox(height: 24),
+        ],
         Text('Sincronização', style: theme.textTheme.titleLarge),
         const SizedBox(height: 8),
         const Text(
-          'Para ver as mesmas tasks e eventos no celular e no computador, '
+          'Para ver as mesmas tasks, eventos, diário e tags no celular e no '
+          'computador, '
           'use o Syncthing para manter uma pasta igual nos aparelhos e '
           'escolha essa pasta aqui, em cada um deles.',
         ),

@@ -1,14 +1,29 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'data/agenda_repository.dart';
+import 'data/diary_repository.dart';
+import 'data/tag_repository.dart';
 import 'features/home/home_shell.dart';
 import 'features/sync/sync_controller.dart';
+import 'features/tags/tag_scope.dart';
 
 class TdahApp extends StatelessWidget {
-  const TdahApp({super.key, required this.agenda, required this.sync});
+  const TdahApp({
+    super.key,
+    required this.agenda,
+    required this.diary,
+    required this.tags,
+    required this.sync,
+  });
 
   /// Dá acesso aos eventos e às tasks (`agenda.tasks`).
   final AgendaRepository agenda;
+
+  /// Entradas do diário.
+  final DiaryRepository diary;
+
+  /// Tags (ficam disponíveis em todo o app pelo [TagScope]).
+  final TagRepository tags;
 
   /// Sincronização por pasta (Syncthing).
   final SyncController sync;
@@ -22,15 +37,18 @@ class TdahApp extends StatelessWidget {
       ),
     );
 
-    return MaterialApp(
-      title: 'TDAH',
-      debugShowCheckedModeBanner: false,
-      theme: theme(Brightness.light),
-      darkTheme: theme(Brightness.dark),
-      locale: const Locale('pt', 'BR'),
-      supportedLocales: const [Locale('pt', 'BR')],
-      localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      home: HomeShell(agenda: agenda, sync: sync),
+    return TagScope(
+      repo: tags,
+      child: MaterialApp(
+        title: 'TDAH',
+        debugShowCheckedModeBanner: false,
+        theme: theme(Brightness.light),
+        darkTheme: theme(Brightness.dark),
+        locale: const Locale('pt', 'BR'),
+        supportedLocales: const [Locale('pt', 'BR')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: HomeShell(agenda: agenda, diary: diary, sync: sync),
+      ),
     );
   }
 }

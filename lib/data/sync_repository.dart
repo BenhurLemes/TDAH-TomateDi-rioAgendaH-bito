@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:drift/drift.dart';
 
 import 'database.dart';
+import 'tag_repository.dart';
 
 /// Outro aparelho visto na pasta de sincronização.
 class SyncDevice {
@@ -24,7 +25,7 @@ class SyncResult {
     required this.warnings,
   });
 
-  /// Quantos itens (tasks, eventos ou itens apagados) vieram de outros
+  /// Quantos itens (tasks, eventos, entradas do diário, tags ou apagados) vieram de outros
   /// aparelhos e mudaram algo aqui.
   final int received;
   final List<SyncDevice> devices;
@@ -41,7 +42,7 @@ class SyncException implements Exception {
   String toString() => message;
 }
 
-/// Sincroniza tasks e eventos por uma pasta comum (ex.: Syncthing).
+/// Sincroniza tasks, eventos, o diário e as tags por uma pasta comum (ex.: Syncthing).
 ///
 /// Como funciona:
 /// - cada aparelho grava só o seu arquivo `TDAH-sync/<aparelho>.json`, com
@@ -95,6 +96,11 @@ class SyncRepository {
       _db.tasks,
       _db.events,
       _db.eventExceptions,
+      _db.diaryEntries,
+      _db.tags,
+      _db.taskTags,
+      _db.eventTags,
+      _db.diaryTags,
       _db.syncTombstones,
     ]),
   );
@@ -143,6 +149,11 @@ class SyncRepository {
           for (final e in snap.events) {
             _eventCompanion(e);
             (e['skipped'] as List).cast<int>().toList();
+          }
+          snap.diary.forEach(_diaryCompanion);
+          snap.tags.forEach(_tagCompanion);
+          for (final item in [...snap.tasks, ...snap.events, ...snap.diary]) {
+            _tagIdsOf(item);
           }
           remotes.add(snap);
           devices.add(
@@ -195,6 +206,8 @@ class SyncRepository {
     // Melhor versão vinda de fora para cada item.
     final bestTasks = <String, _Version>{};
     final bestEvents = <String, _Version>{};
+    final bestDiary = <String, _Version>{};
+    final bestTags = <String, _Version>{};
     for (final snap in remotes) {
       for (final r in snap.tasks) {
         _keepBest(bestTasks, _Version.row(r));
@@ -202,11 +215,58 @@ class SyncRepository {
       for (final r in snap.events) {
         _keepBest(bestEvents, _Version.row(r));
       }
+      for (final r in snap.diary) {
+        _keepBest(bestDiary, _Version.row(r));
+      }
+      for (final r in snap.tags) {
+        _keepBest(bestTags, _Version.row(r));
+      }
       for (final t in snap.tombstones) {
-        final target = t.kind == 'event' ? bestEvents : bestTasks;
+        final target = switch (t.kind) {
+          'event' => bestEvents,
+          'diary' => bestDiary,
+          'tag' => bestTags,
+          _ => bestTasks,
+        };
         _keepBest(target, _Version.deleted(t.syncId, t.deletedAt));
       }
     }
+
+    // Tags primeiro: os itens abaixo apontam para elas.
+    for (final remote in bestTags.values) {
+      final row = local.tags[remote.syncId];
+      final tomb = local.tombstones[remote.syncId];
+      if (!_remoteWins(remote, row, tomb)) continue;
+      changed++;
+      if (remote.deleted) {
+        if (row != null) {
+          // As ligações com tasks, eventos e diário saem junto (cascade).
+          await (_db.delete(
+            _db.tags,
+          )..where((t) => t.syncId.equals(remote.syncId))).go();
+        }
+        await _db.markDeleted(remote.syncId, 'tag', remote.stamp);
+        continue;
+      }
+      await _deleteTomb(remote.syncId);
+      final companion = _tagCompanion(remote.record!);
+      if (row == null) {
+        await _db.into(_db.tags).insert(companion);
+      } else {
+        await (_db.update(
+          _db.tags,
+        )..where((t) => t.syncId.equals(remote.syncId))).write(companion);
+      }
+    }
+    final tagIdBySyncId = {
+      for (final t in await _db.select(_db.tags).get()) t.syncId: t.id,
+    };
+    final tags = TagRepository(_db, clock: _clock);
+    Future<void> link(TagTarget target, int id, Map<String, dynamic> r) =>
+        tags.replaceLinksForSync(target, id, [
+          for (final s in _tagIdsOf(r))
+            if (tagIdBySyncId[s] != null) tagIdBySyncId[s]!,
+        ]);
 
     // Tasks
     final appliedTasks = <Map<String, dynamic>>[];
@@ -248,6 +308,10 @@ class SyncRepository {
       await (_db.update(_db.tasks)
             ..where((t) => t.syncId.equals(r['syncId'] as String)))
           .write(TasksCompanion(repeatedFromId: Value(parentId)));
+      final id = (await (_db.select(
+        _db.tasks,
+      )..where((t) => t.syncId.equals(r['syncId'] as String))).getSingle()).id;
+      await link(TagTarget.task, id, r);
     }
 
     // Eventos
@@ -279,6 +343,7 @@ class SyncRepository {
           _db.events,
         )..where((e) => e.syncId.equals(remote.syncId))).getSingle()).id;
       }
+      await link(TagTarget.event, id, r);
       await (_db.delete(
         _db.eventExceptions,
       )..where((x) => x.eventId.equals(id))).go();
@@ -293,6 +358,38 @@ class SyncRepository {
               mode: InsertMode.insertOrIgnore,
             );
       }
+    }
+
+    // Diário
+    for (final remote in bestDiary.values) {
+      final row = local.diary[remote.syncId];
+      final tomb = local.tombstones[remote.syncId];
+      if (!_remoteWins(remote, row, tomb)) continue;
+      changed++;
+      if (remote.deleted) {
+        if (row != null) {
+          await (_db.delete(
+            _db.diaryEntries,
+          )..where((d) => d.syncId.equals(remote.syncId))).go();
+        }
+        await _db.markDeleted(remote.syncId, 'diary', remote.stamp);
+        continue;
+      }
+      await _deleteTomb(remote.syncId);
+      final r = remote.record!;
+      final companion = _diaryCompanion(r);
+      final int id;
+      if (row == null) {
+        id = await _db.into(_db.diaryEntries).insert(companion);
+      } else {
+        await (_db.update(
+          _db.diaryEntries,
+        )..where((d) => d.syncId.equals(remote.syncId))).write(companion);
+        id = (await (_db.select(
+          _db.diaryEntries,
+        )..where((d) => d.syncId.equals(remote.syncId))).getSingle()).id;
+      }
+      await link(TagTarget.diary, id, r);
     }
     return changed;
   });
@@ -318,6 +415,29 @@ class SyncRepository {
     final tasks = await _db.select(_db.tasks).get();
     final events = await _db.select(_db.events).get();
     final exceptions = await _db.select(_db.eventExceptions).get();
+    final diary = await _db.select(_db.diaryEntries).get();
+    final tagRows = await _db.select(_db.tags).get();
+    final tagSync = {for (final t in tagRows) t.id: t.syncId};
+    Map<int, List<String>> links(Iterable<(int, int)> pairs) {
+      final out = <int, List<String>>{};
+      for (final (item, tag) in pairs) {
+        final s = tagSync[tag];
+        if (s != null) (out[item] ??= []).add(s);
+      }
+      return out;
+    }
+
+    final taskTags = links([
+      for (final l in await _db.select(_db.taskTags).get()) (l.taskId, l.tagId),
+    ]);
+    final eventTags = links([
+      for (final l in await _db.select(_db.eventTags).get())
+        (l.eventId, l.tagId),
+    ]);
+    final diaryTags = links([
+      for (final l in await _db.select(_db.diaryTags).get())
+        (l.entryId, l.tagId),
+    ]);
     final tombs = await _db.select(_db.syncTombstones).get();
 
     final syncIdOf = {for (final t in tasks) t.id: t.syncId};
@@ -332,13 +452,25 @@ class SyncRepository {
             _taskJson(
               t,
               t.repeatedFromId == null ? null : syncIdOf[t.repeatedFromId],
+              taskTags[t.id] ?? const [],
             ),
           ),
       },
       events: {
         for (final e in events)
-          e.syncId: _Version.row(_eventJson(e, skipped[e.id] ?? const [])),
+          e.syncId: _Version.row(
+            _eventJson(
+              e,
+              skipped[e.id] ?? const [],
+              eventTags[e.id] ?? const [],
+            ),
+          ),
       },
+      diary: {
+        for (final d in diary)
+          d.syncId: _Version.row(_diaryJson(d, diaryTags[d.id] ?? const [])),
+      },
+      tags: {for (final t in tagRows) t.syncId: _Version.row(_tagJson(t))},
       tombstones: {
         for (final t in tombs)
           t.syncId: _Version.deleted(t.syncId, t.deletedAt),
@@ -354,6 +486,10 @@ class SyncRepository {
       ..sort((a, b) => sortedBy(a).compareTo(sortedBy(b)));
     final events = [for (final v in local.events.values) v.record!]
       ..sort((a, b) => sortedBy(a).compareTo(sortedBy(b)));
+    final diary = [for (final v in local.diary.values) v.record!]
+      ..sort((a, b) => sortedBy(a).compareTo(sortedBy(b)));
+    final tagList = [for (final v in local.tags.values) v.record!]
+      ..sort((a, b) => sortedBy(a).compareTo(sortedBy(b)));
     final tombs = local.tombstones.values.toList()
       ..sort((a, b) => a.syncId.compareTo(b.syncId));
 
@@ -362,6 +498,8 @@ class SyncRepository {
       'aparelho': {'id': myId, 'nome': _deviceName},
       'tasks': tasks,
       'eventos': events,
+      'diario': diary,
+      'tags': tagList,
       'apagados': [
         for (final t in tombs)
           {
@@ -389,7 +527,11 @@ class SyncRepository {
   static DateTime? _date(Object? v) =>
       v == null ? null : DateTime.fromMillisecondsSinceEpoch(v as int);
 
-  static Map<String, dynamic> _taskJson(Task t, String? repeatedFrom) => {
+  static Map<String, dynamic> _taskJson(
+    Task t,
+    String? repeatedFrom,
+    List<String> tags,
+  ) => {
     'syncId': t.syncId,
     'title': t.title,
     'notes': t.notes,
@@ -400,6 +542,7 @@ class SyncRepository {
     'completedPomodoros': t.completedPomodoros,
     'recurrence': t.recurrence?.encode(),
     'repeatedFrom': repeatedFrom,
+    'tags': [...tags]..sort(),
     'completedAt': _ms(t.completedAt),
     'createdAt': _ms(t.createdAt),
     'updatedAt': _ms(t.updatedAt),
@@ -428,7 +571,11 @@ class SyncRepository {
     );
   }
 
-  static Map<String, dynamic> _eventJson(Event e, List<int> skipped) => {
+  static Map<String, dynamic> _eventJson(
+    Event e,
+    List<int> skipped,
+    List<String> tags,
+  ) => {
     'syncId': e.syncId,
     'title': e.title,
     'notes': e.notes,
@@ -438,6 +585,7 @@ class SyncRepository {
     'color': e.color,
     'recurrence': e.recurrence?.encode(),
     'skipped': [...skipped]..sort(),
+    'tags': [...tags]..sort(),
     'createdAt': _ms(e.createdAt),
     'updatedAt': _ms(e.updatedAt),
   };
@@ -459,6 +607,44 @@ class SyncRepository {
       updatedAt: Value(_date(r['updatedAt'])!),
     );
   }
+
+  static Map<String, dynamic> _diaryJson(DiaryEntry d, List<String> tags) => {
+    'syncId': d.syncId,
+    'body': d.body,
+    'writtenAt': _ms(d.writtenAt),
+    'tags': [...tags]..sort(),
+    'createdAt': _ms(d.createdAt),
+    'updatedAt': _ms(d.updatedAt),
+  };
+
+  static DiaryEntriesCompanion _diaryCompanion(Map<String, dynamic> r) =>
+      DiaryEntriesCompanion(
+        syncId: Value(r['syncId'] as String),
+        body: Value(r['body'] as String),
+        writtenAt: Value(_date(r['writtenAt'])!),
+        createdAt: Value(_date(r['createdAt'])!),
+        updatedAt: Value(_date(r['updatedAt'])!),
+      );
+
+  static Map<String, dynamic> _tagJson(Tag t) => {
+    'syncId': t.syncId,
+    'name': t.name,
+    'color': t.color,
+    'createdAt': _ms(t.createdAt),
+    'updatedAt': _ms(t.updatedAt),
+  };
+
+  static TagsCompanion _tagCompanion(Map<String, dynamic> r) => TagsCompanion(
+    syncId: Value(r['syncId'] as String),
+    name: Value(r['name'] as String),
+    color: Value(r['color'] as int),
+    createdAt: Value(_date(r['createdAt'])!),
+    updatedAt: Value(_date(r['updatedAt'])!),
+  );
+
+  /// Códigos das tags de um item vindo de fora (lista vazia se não tiver).
+  static List<String> _tagIdsOf(Map<String, dynamic> r) =>
+      ((r['tags'] as List?) ?? const []).cast<String>().toList();
 
   static String _defaultDeviceName() {
     final os = switch (Platform.operatingSystem) {
@@ -511,12 +697,16 @@ class _Local {
   _Local({
     required this.tasks,
     required this.events,
+    required this.diary,
+    required this.tags,
     required this.tombstones,
     required this.tombstoneKinds,
   });
 
   final Map<String, _Version> tasks;
   final Map<String, _Version> events;
+  final Map<String, _Version> diary;
+  final Map<String, _Version> tags;
   final Map<String, _Version> tombstones;
   final Map<String, String> tombstoneKinds;
 }
@@ -536,6 +726,8 @@ class _Snapshot {
     required this.deviceName,
     required this.tasks,
     required this.events,
+    required this.diary,
+    required this.tags,
     required this.tombstones,
   });
 
@@ -549,6 +741,8 @@ class _Snapshot {
       deviceName: device['nome'] as String,
       tasks: list('tasks'),
       events: list('eventos'),
+      diary: list('diario'),
+      tags: list('tags'),
       tombstones: [
         for (final t in list('apagados'))
           _Tomb(
@@ -565,5 +759,7 @@ class _Snapshot {
   final String deviceName;
   final List<Map<String, dynamic>> tasks;
   final List<Map<String, dynamic>> events;
+  final List<Map<String, dynamic>> diary;
+  final List<Map<String, dynamic>> tags;
   final List<_Tomb> tombstones;
 }

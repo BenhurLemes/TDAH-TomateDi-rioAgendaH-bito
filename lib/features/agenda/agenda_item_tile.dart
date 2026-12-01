@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/agenda_repository.dart';
 import '../../data/database.dart';
+import '../../data/tag_repository.dart';
+import '../tags/tag_widgets.dart';
 
 /// Cor de um item no calendário: a do evento; tasks usam a cor do tema.
 Color itemColor(BuildContext context, AgendaItem item) {
@@ -123,7 +125,23 @@ class AgendaItemTile extends StatelessWidget {
           color: faded ? scheme.onSurfaceVariant : null,
         ),
       ),
-      subtitle: Text(when),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(when),
+          switch (item) {
+            EventOccurrence(:final event) => TagPills(
+              target: TagTarget.event,
+              itemId: event.id,
+            ),
+            TaskOccurrence(:final task) => TagPills(
+              target: TagTarget.task,
+              itemId: task.id,
+            ),
+          },
+        ],
+      ),
       trailing: extras.isEmpty
           ? null
           : Row(mainAxisSize: MainAxisSize.min, children: extras),
