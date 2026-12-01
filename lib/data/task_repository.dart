@@ -150,10 +150,13 @@ class TaskRepository {
         if (already.isNotEmpty) return;
         final next = rule.nextAfter(due, due);
         if (next == null) return;
+        final nextSyncId = deriveSyncId(task.syncId, 'next');
+        final stamp = await _db.unmarkDeleted(nextSyncId, now);
         await _db
             .into(_db.tasks)
             .insert(
               TasksCompanion.insert(
+                syncId: Value(nextSyncId),
                 title: task.title,
                 notes: Value(task.notes),
                 priority: Value(task.priority),
@@ -163,14 +166,18 @@ class TaskRepository {
                 recurrence: Value(rule),
                 repeatedFromId: Value(id),
                 createdAt: Value(now),
-                updatedAt: Value(now),
+                updatedAt: Value(stamp),
               ),
             );
       } else {
-        await (_db.delete(_db.tasks)..where(
-              (t) => t.repeatedFromId.equals(id) & t.completedAt.isNull(),
-            ))
-            .go();
+        final spawned =
+            await (_db.select(_db.tasks)..where(
+                  (t) => t.repeatedFromId.equals(id) & t.completedAt.isNull(),
+                ))
+                .get();
+        for (final s in spawned) {
+          await _deleteRow(s, now);
+        }
       }
     });
   }
@@ -191,12 +198,31 @@ class TaskRepository {
     return q.get();
   }
 
-  Future<void> delete(int id) =>
-      (_db.delete(_db.tasks)..where((t) => t.id.equals(id))).go();
+  Future<void> delete(int id) => _db.transaction(() async {
+    final task = await getById(id);
+    if (task != null) await _deleteRow(task, _clock());
+  });
+
+  /// Apaga e deixa a marca de apagado para a sincronização.
+  Future<void> _deleteRow(Task task, DateTime now) async {
+    await (_db.delete(_db.tasks)..where((t) => t.id.equals(task.id))).go();
+    await _db.markDeleted(
+      task.syncId,
+      'task',
+      task.updatedAt.isAfter(now) ? task.updatedAt : now,
+    );
+  }
 
   /// Recoloca uma task apagada (para o "Desfazer").
-  Future<void> restore(Task task) =>
-      _db.into(_db.tasks).insert(task, mode: InsertMode.insertOrReplace);
+  Future<void> restore(Task task) => _db.transaction(() async {
+    final stamp = await _db.unmarkDeleted(task.syncId, _clock());
+    await _db
+        .into(_db.tasks)
+        .insert(
+          task.copyWith(updatedAt: stamp),
+          mode: InsertMode.insertOrReplace,
+        );
+  });
 
   static String? _blankToNull(String? s) =>
       (s == null || s.trim().isEmpty) ? null : s.trim();
