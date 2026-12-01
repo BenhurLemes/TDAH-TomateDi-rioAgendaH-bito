@@ -1,0 +1,275 @@
+import 'package:drift/drift.dart' show Value;
+import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../data/database.dart';
+import '../../data/task_repository.dart';
+
+/// O que aconteceu no editor.
+enum EditorResult { saved, deleted }
+
+/// Abre o editor de task (nova se [task] for nulo).
+Future<EditorResult?> showTaskEditor(
+  BuildContext context,
+  TaskRepository repo, {
+  Task? task,
+  DateTime? initialDue,
+}) {
+  return showModalBottomSheet<EditorResult>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (_) =>
+        TaskEditorSheet(repo: repo, task: task, initialDue: initialDue),
+  );
+}
+
+class TaskEditorSheet extends StatefulWidget {
+  const TaskEditorSheet({
+    super.key,
+    required this.repo,
+    this.task,
+    this.initialDue,
+  });
+
+  final TaskRepository repo;
+  final Task? task;
+  final DateTime? initialDue;
+
+  @override
+  State<TaskEditorSheet> createState() => _TaskEditorSheetState();
+}
+
+class _TaskEditorSheetState extends State<TaskEditorSheet> {
+  late final TextEditingController _title;
+  late final TextEditingController _notes;
+  late TaskPriority _priority;
+  DateTime? _date;
+  TimeOfDay? _time;
+  late int _pomodoros;
+
+  bool get _isNew => widget.task == null;
+
+  @override
+  void initState() {
+    super.initState();
+    final t = widget.task;
+    _title = TextEditingController(text: t?.title ?? '');
+    _notes = TextEditingController(text: t?.notes ?? '');
+    _priority = t?.priority ?? TaskPriority.normal;
+    _date = t?.dueAt ?? widget.initialDue;
+    if (t != null && t.dueAt != null && t.dueHasTime) {
+      _time = TimeOfDay.fromDateTime(t.dueAt!);
+    }
+    _pomodoros = t?.estimatedPomodoros ?? 0;
+  }
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _notes.dispose();
+    super.dispose();
+  }
+
+  DateTime? get _dueAt {
+    final d = _date;
+    if (d == null) return null;
+    final t = _time;
+    return DateTime(d.year, d.month, d.day, t?.hour ?? 0, t?.minute ?? 0);
+  }
+
+  Future<void> _pickDate() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _date ?? now,
+      firstDate: DateTime(now.year - 1),
+      lastDate: DateTime(now.year + 5),
+    );
+    if (picked != null) setState(() => _date = picked);
+  }
+
+  Future<void> _pickTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _time ?? TimeOfDay.now(),
+    );
+    if (picked != null) {
+      setState(() {
+        _time = picked;
+        _date ??= DateTime.now();
+      });
+    }
+  }
+
+  Future<void> _save() async {
+    final title = _title.text.trim();
+    if (title.isEmpty) return;
+    final t = widget.task;
+    if (t == null) {
+      await widget.repo.add(
+        title: title,
+        notes: _notes.text,
+        priority: _priority,
+        dueAt: _dueAt,
+        dueHasTime: _time != null,
+        estimatedPomodoros: _pomodoros,
+      );
+    } else {
+      await widget.repo.save(
+        t.copyWith(
+          title: title,
+          notes: Value(_notes.text),
+          priority: _priority,
+          dueAt: Value(_dueAt),
+          dueHasTime: _time != null,
+          estimatedPomodoros: _pomodoros,
+        ),
+      );
+    }
+    if (mounted) Navigator.pop(context, EditorResult.saved);
+  }
+
+  Future<void> _delete() async {
+    await widget.repo.delete(widget.task!.id);
+    if (mounted) Navigator.pop(context, EditorResult.deleted);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dateText = _date == null
+        ? 'Sem data'
+        : DateFormat("EEE, d 'de' MMM", 'pt_BR').format(_date!);
+    final timeText = _time == null ? 'Sem horário' : _time!.format(context);
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        16,
+        0,
+        16,
+        16 + MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              _isNew ? 'Nova task' : 'Editar task',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _title,
+              autofocus: _isNew,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                labelText: 'O que precisa ser feito?',
+                border: OutlineInputBorder(),
+              ),
+              onChanged: (_) => setState(() {}),
+              onSubmitted: (_) => _save(),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _notes,
+              minLines: 2,
+              maxLines: 5,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                labelText: 'Notas (opcional)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                InputChip(
+                  avatar: const Icon(Icons.event),
+                  label: Text(dateText),
+                  onPressed: _pickDate,
+                  onDeleted: _date == null
+                      ? null
+                      : () => setState(() {
+                          _date = null;
+                          _time = null;
+                        }),
+                ),
+                InputChip(
+                  avatar: const Icon(Icons.schedule),
+                  label: Text(timeText),
+                  onPressed: _pickTime,
+                  onDeleted: _time == null
+                      ? null
+                      : () => setState(() => _time = null),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Text('Prioridade', style: Theme.of(context).textTheme.labelLarge),
+            const SizedBox(height: 8),
+            SegmentedButton<TaskPriority>(
+              segments: const [
+                ButtonSegment(value: TaskPriority.baixa, label: Text('Baixa')),
+                ButtonSegment(
+                  value: TaskPriority.normal,
+                  label: Text('Normal'),
+                ),
+                ButtonSegment(value: TaskPriority.alta, label: Text('Alta')),
+              ],
+              selected: {_priority},
+              onSelectionChanged: (s) => setState(() => _priority = s.first),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                const Icon(Icons.timer_outlined),
+                const SizedBox(width: 8),
+                const Expanded(child: Text('Pomodoros estimados')),
+                IconButton(
+                  tooltip: 'Menos',
+                  onPressed: _pomodoros > 0
+                      ? () => setState(() => _pomodoros--)
+                      : null,
+                  icon: const Icon(Icons.remove),
+                ),
+                Text(
+                  '$_pomodoros',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                IconButton(
+                  tooltip: 'Mais',
+                  onPressed: _pomodoros < 20
+                      ? () => setState(() => _pomodoros++)
+                      : null,
+                  icon: const Icon(Icons.add),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                if (!_isNew)
+                  TextButton.icon(
+                    onPressed: _delete,
+                    icon: const Icon(Icons.delete_outline),
+                    label: const Text('Apagar'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                const Spacer(),
+                FilledButton(
+                  onPressed: _title.text.trim().isEmpty ? null : _save,
+                  child: const Text('Salvar'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
