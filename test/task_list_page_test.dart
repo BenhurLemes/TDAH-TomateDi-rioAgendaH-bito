@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tdah_app/app.dart';
+import 'package:tdah_app/data/agenda_repository.dart';
 import 'package:tdah_app/data/database.dart';
 import 'package:tdah_app/data/task_repository.dart';
 
@@ -25,7 +26,8 @@ void main() {
       ),
     );
 
-    await tester.pumpWidget(TdahApp(tasks: TaskRepository(db)));
+    final tasks = TaskRepository(db);
+    await tester.pumpWidget(TdahApp(agenda: AgendaRepository(db, tasks)));
     await settle(tester);
     expect(find.text('Nada para hoje. Respira!'), findsOneWidget);
 

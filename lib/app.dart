@@ -1,12 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'data/task_repository.dart';
-import 'features/tasks/task_list_page.dart';
+import 'data/agenda_repository.dart';
+import 'features/home/home_shell.dart';
 
 class TdahApp extends StatelessWidget {
-  const TdahApp({super.key, required this.tasks});
+  const TdahApp({super.key, required this.agenda});
 
-  final TaskRepository tasks;
+  /// Dá acesso aos eventos e às tasks (`agenda.tasks`).
+  final AgendaRepository agenda;
 
   @override
   Widget build(BuildContext context) {
@@ -25,7 +26,7 @@ class TdahApp extends StatelessWidget {
       locale: const Locale('pt', 'BR'),
       supportedLocales: const [Locale('pt', 'BR')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      home: TaskListPage(repo: tasks),
+      home: HomeShell(agenda: agenda),
     );
   }
 }

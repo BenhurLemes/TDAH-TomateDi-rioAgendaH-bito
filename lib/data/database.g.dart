@@ -99,6 +99,26 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, Task> {
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  @override
+  late final GeneratedColumnWithTypeConverter<Recurrence?, String> recurrence =
+      GeneratedColumn<String>(
+        'recurrence',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      ).withConverter<Recurrence?>($TasksTable.$converterrecurrencen);
+  static const VerificationMeta _repeatedFromIdMeta = const VerificationMeta(
+    'repeatedFromId',
+  );
+  @override
+  late final GeneratedColumn<int> repeatedFromId = GeneratedColumn<int>(
+    'repeated_from_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _completedAtMeta = const VerificationMeta(
     'completedAt',
   );
@@ -144,6 +164,8 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, Task> {
     dueHasTime,
     estimatedPomodoros,
     completedPomodoros,
+    recurrence,
+    repeatedFromId,
     completedAt,
     createdAt,
     updatedAt,
@@ -207,6 +229,15 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, Task> {
         completedPomodoros.isAcceptableOrUnknown(
           data['completed_pomodoros']!,
           _completedPomodorosMeta,
+        ),
+      );
+    }
+    if (data.containsKey('repeated_from_id')) {
+      context.handle(
+        _repeatedFromIdMeta,
+        repeatedFromId.isAcceptableOrUnknown(
+          data['repeated_from_id']!,
+          _repeatedFromIdMeta,
         ),
       );
     }
@@ -274,6 +305,16 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, Task> {
         DriftSqlType.int,
         data['${effectivePrefix}completed_pomodoros'],
       )!,
+      recurrence: $TasksTable.$converterrecurrencen.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}recurrence'],
+        ),
+      ),
+      repeatedFromId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}repeated_from_id'],
+      ),
       completedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}completed_at'],
@@ -296,6 +337,10 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, Task> {
 
   static JsonTypeConverter2<TaskPriority, int, int> $converterpriority =
       const EnumIndexConverter<TaskPriority>(TaskPriority.values);
+  static TypeConverter<Recurrence, String> $converterrecurrence =
+      const RecurrenceConverter();
+  static TypeConverter<Recurrence?, String?> $converterrecurrencen =
+      NullAwareTypeConverter.wrap($converterrecurrence);
 }
 
 class Task extends DataClass implements Insertable<Task> {
@@ -312,6 +357,14 @@ class Task extends DataClass implements Insertable<Task> {
   final int estimatedPomodoros;
   final int completedPomodoros;
 
+  /// Rotina: se não for nulo, ao concluir a task nasce a próxima ocorrência
+  /// (uma nova linha) na data seguinte da regra.
+  final Recurrence? recurrence;
+
+  /// De qual task concluída esta nasceu (ocorrência anterior da rotina).
+  /// Usado para desfazer a conclusão sem deixar uma duplicata.
+  final int? repeatedFromId;
+
   /// Quando foi concluída. Nulo = pendente.
   final DateTime? completedAt;
   final DateTime createdAt;
@@ -325,6 +378,8 @@ class Task extends DataClass implements Insertable<Task> {
     required this.dueHasTime,
     required this.estimatedPomodoros,
     required this.completedPomodoros,
+    this.recurrence,
+    this.repeatedFromId,
     this.completedAt,
     required this.createdAt,
     required this.updatedAt,
@@ -348,6 +403,14 @@ class Task extends DataClass implements Insertable<Task> {
     map['due_has_time'] = Variable<bool>(dueHasTime);
     map['estimated_pomodoros'] = Variable<int>(estimatedPomodoros);
     map['completed_pomodoros'] = Variable<int>(completedPomodoros);
+    if (!nullToAbsent || recurrence != null) {
+      map['recurrence'] = Variable<String>(
+        $TasksTable.$converterrecurrencen.toSql(recurrence),
+      );
+    }
+    if (!nullToAbsent || repeatedFromId != null) {
+      map['repeated_from_id'] = Variable<int>(repeatedFromId);
+    }
     if (!nullToAbsent || completedAt != null) {
       map['completed_at'] = Variable<DateTime>(completedAt);
     }
@@ -370,6 +433,12 @@ class Task extends DataClass implements Insertable<Task> {
       dueHasTime: Value(dueHasTime),
       estimatedPomodoros: Value(estimatedPomodoros),
       completedPomodoros: Value(completedPomodoros),
+      recurrence: recurrence == null && nullToAbsent
+          ? const Value.absent()
+          : Value(recurrence),
+      repeatedFromId: repeatedFromId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(repeatedFromId),
       completedAt: completedAt == null && nullToAbsent
           ? const Value.absent()
           : Value(completedAt),
@@ -394,6 +463,8 @@ class Task extends DataClass implements Insertable<Task> {
       dueHasTime: serializer.fromJson<bool>(json['dueHasTime']),
       estimatedPomodoros: serializer.fromJson<int>(json['estimatedPomodoros']),
       completedPomodoros: serializer.fromJson<int>(json['completedPomodoros']),
+      recurrence: serializer.fromJson<Recurrence?>(json['recurrence']),
+      repeatedFromId: serializer.fromJson<int?>(json['repeatedFromId']),
       completedAt: serializer.fromJson<DateTime?>(json['completedAt']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
@@ -413,6 +484,8 @@ class Task extends DataClass implements Insertable<Task> {
       'dueHasTime': serializer.toJson<bool>(dueHasTime),
       'estimatedPomodoros': serializer.toJson<int>(estimatedPomodoros),
       'completedPomodoros': serializer.toJson<int>(completedPomodoros),
+      'recurrence': serializer.toJson<Recurrence?>(recurrence),
+      'repeatedFromId': serializer.toJson<int?>(repeatedFromId),
       'completedAt': serializer.toJson<DateTime?>(completedAt),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
@@ -428,6 +501,8 @@ class Task extends DataClass implements Insertable<Task> {
     bool? dueHasTime,
     int? estimatedPomodoros,
     int? completedPomodoros,
+    Value<Recurrence?> recurrence = const Value.absent(),
+    Value<int?> repeatedFromId = const Value.absent(),
     Value<DateTime?> completedAt = const Value.absent(),
     DateTime? createdAt,
     DateTime? updatedAt,
@@ -440,6 +515,10 @@ class Task extends DataClass implements Insertable<Task> {
     dueHasTime: dueHasTime ?? this.dueHasTime,
     estimatedPomodoros: estimatedPomodoros ?? this.estimatedPomodoros,
     completedPomodoros: completedPomodoros ?? this.completedPomodoros,
+    recurrence: recurrence.present ? recurrence.value : this.recurrence,
+    repeatedFromId: repeatedFromId.present
+        ? repeatedFromId.value
+        : this.repeatedFromId,
     completedAt: completedAt.present ? completedAt.value : this.completedAt,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
@@ -460,6 +539,12 @@ class Task extends DataClass implements Insertable<Task> {
       completedPomodoros: data.completedPomodoros.present
           ? data.completedPomodoros.value
           : this.completedPomodoros,
+      recurrence: data.recurrence.present
+          ? data.recurrence.value
+          : this.recurrence,
+      repeatedFromId: data.repeatedFromId.present
+          ? data.repeatedFromId.value
+          : this.repeatedFromId,
       completedAt: data.completedAt.present
           ? data.completedAt.value
           : this.completedAt,
@@ -479,6 +564,8 @@ class Task extends DataClass implements Insertable<Task> {
           ..write('dueHasTime: $dueHasTime, ')
           ..write('estimatedPomodoros: $estimatedPomodoros, ')
           ..write('completedPomodoros: $completedPomodoros, ')
+          ..write('recurrence: $recurrence, ')
+          ..write('repeatedFromId: $repeatedFromId, ')
           ..write('completedAt: $completedAt, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt')
@@ -496,6 +583,8 @@ class Task extends DataClass implements Insertable<Task> {
     dueHasTime,
     estimatedPomodoros,
     completedPomodoros,
+    recurrence,
+    repeatedFromId,
     completedAt,
     createdAt,
     updatedAt,
@@ -512,6 +601,8 @@ class Task extends DataClass implements Insertable<Task> {
           other.dueHasTime == this.dueHasTime &&
           other.estimatedPomodoros == this.estimatedPomodoros &&
           other.completedPomodoros == this.completedPomodoros &&
+          other.recurrence == this.recurrence &&
+          other.repeatedFromId == this.repeatedFromId &&
           other.completedAt == this.completedAt &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt);
@@ -526,6 +617,8 @@ class TasksCompanion extends UpdateCompanion<Task> {
   final Value<bool> dueHasTime;
   final Value<int> estimatedPomodoros;
   final Value<int> completedPomodoros;
+  final Value<Recurrence?> recurrence;
+  final Value<int?> repeatedFromId;
   final Value<DateTime?> completedAt;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
@@ -538,6 +631,8 @@ class TasksCompanion extends UpdateCompanion<Task> {
     this.dueHasTime = const Value.absent(),
     this.estimatedPomodoros = const Value.absent(),
     this.completedPomodoros = const Value.absent(),
+    this.recurrence = const Value.absent(),
+    this.repeatedFromId = const Value.absent(),
     this.completedAt = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
@@ -551,6 +646,8 @@ class TasksCompanion extends UpdateCompanion<Task> {
     this.dueHasTime = const Value.absent(),
     this.estimatedPomodoros = const Value.absent(),
     this.completedPomodoros = const Value.absent(),
+    this.recurrence = const Value.absent(),
+    this.repeatedFromId = const Value.absent(),
     this.completedAt = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
@@ -564,6 +661,8 @@ class TasksCompanion extends UpdateCompanion<Task> {
     Expression<bool>? dueHasTime,
     Expression<int>? estimatedPomodoros,
     Expression<int>? completedPomodoros,
+    Expression<String>? recurrence,
+    Expression<int>? repeatedFromId,
     Expression<DateTime>? completedAt,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
@@ -577,6 +676,8 @@ class TasksCompanion extends UpdateCompanion<Task> {
       if (dueHasTime != null) 'due_has_time': dueHasTime,
       if (estimatedPomodoros != null) 'estimated_pomodoros': estimatedPomodoros,
       if (completedPomodoros != null) 'completed_pomodoros': completedPomodoros,
+      if (recurrence != null) 'recurrence': recurrence,
+      if (repeatedFromId != null) 'repeated_from_id': repeatedFromId,
       if (completedAt != null) 'completed_at': completedAt,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
@@ -592,6 +693,8 @@ class TasksCompanion extends UpdateCompanion<Task> {
     Value<bool>? dueHasTime,
     Value<int>? estimatedPomodoros,
     Value<int>? completedPomodoros,
+    Value<Recurrence?>? recurrence,
+    Value<int?>? repeatedFromId,
     Value<DateTime?>? completedAt,
     Value<DateTime>? createdAt,
     Value<DateTime>? updatedAt,
@@ -605,6 +708,8 @@ class TasksCompanion extends UpdateCompanion<Task> {
       dueHasTime: dueHasTime ?? this.dueHasTime,
       estimatedPomodoros: estimatedPomodoros ?? this.estimatedPomodoros,
       completedPomodoros: completedPomodoros ?? this.completedPomodoros,
+      recurrence: recurrence ?? this.recurrence,
+      repeatedFromId: repeatedFromId ?? this.repeatedFromId,
       completedAt: completedAt ?? this.completedAt,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -640,6 +745,14 @@ class TasksCompanion extends UpdateCompanion<Task> {
     if (completedPomodoros.present) {
       map['completed_pomodoros'] = Variable<int>(completedPomodoros.value);
     }
+    if (recurrence.present) {
+      map['recurrence'] = Variable<String>(
+        $TasksTable.$converterrecurrencen.toSql(recurrence.value),
+      );
+    }
+    if (repeatedFromId.present) {
+      map['repeated_from_id'] = Variable<int>(repeatedFromId.value);
+    }
     if (completedAt.present) {
       map['completed_at'] = Variable<DateTime>(completedAt.value);
     }
@@ -663,6 +776,8 @@ class TasksCompanion extends UpdateCompanion<Task> {
           ..write('dueHasTime: $dueHasTime, ')
           ..write('estimatedPomodoros: $estimatedPomodoros, ')
           ..write('completedPomodoros: $completedPomodoros, ')
+          ..write('recurrence: $recurrence, ')
+          ..write('repeatedFromId: $repeatedFromId, ')
           ..write('completedAt: $completedAt, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt')
@@ -1126,17 +1241,1066 @@ class TaskTagsCompanion extends UpdateCompanion<TaskTag> {
   }
 }
 
+class $EventsTable extends Events with TableInfo<$EventsTable, Event> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $EventsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    additionalChecks: GeneratedColumn.checkTextLength(
+      minTextLength: 1,
+      maxTextLength: 200,
+    ),
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _notesMeta = const VerificationMeta('notes');
+  @override
+  late final GeneratedColumn<String> notes = GeneratedColumn<String>(
+    'notes',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _startAtMeta = const VerificationMeta(
+    'startAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> startAt = GeneratedColumn<DateTime>(
+    'start_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _durationMinutesMeta = const VerificationMeta(
+    'durationMinutes',
+  );
+  @override
+  late final GeneratedColumn<int> durationMinutes = GeneratedColumn<int>(
+    'duration_minutes',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(60),
+  );
+  static const VerificationMeta _allDayMeta = const VerificationMeta('allDay');
+  @override
+  late final GeneratedColumn<bool> allDay = GeneratedColumn<bool>(
+    'all_day',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("all_day" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _colorMeta = const VerificationMeta('color');
+  @override
+  late final GeneratedColumn<int> color = GeneratedColumn<int>(
+    'color',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0xFF3F7FBF),
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<Recurrence?, String> recurrence =
+      GeneratedColumn<String>(
+        'recurrence',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      ).withConverter<Recurrence?>($EventsTable.$converterrecurrencen);
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    title,
+    notes,
+    startAt,
+    durationMinutes,
+    allDay,
+    color,
+    recurrence,
+    createdAt,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'events';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<Event> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_titleMeta);
+    }
+    if (data.containsKey('notes')) {
+      context.handle(
+        _notesMeta,
+        notes.isAcceptableOrUnknown(data['notes']!, _notesMeta),
+      );
+    }
+    if (data.containsKey('start_at')) {
+      context.handle(
+        _startAtMeta,
+        startAt.isAcceptableOrUnknown(data['start_at']!, _startAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_startAtMeta);
+    }
+    if (data.containsKey('duration_minutes')) {
+      context.handle(
+        _durationMinutesMeta,
+        durationMinutes.isAcceptableOrUnknown(
+          data['duration_minutes']!,
+          _durationMinutesMeta,
+        ),
+      );
+    }
+    if (data.containsKey('all_day')) {
+      context.handle(
+        _allDayMeta,
+        allDay.isAcceptableOrUnknown(data['all_day']!, _allDayMeta),
+      );
+    }
+    if (data.containsKey('color')) {
+      context.handle(
+        _colorMeta,
+        color.isAcceptableOrUnknown(data['color']!, _colorMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  Event map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return Event(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
+      notes: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}notes'],
+      ),
+      startAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}start_at'],
+      )!,
+      durationMinutes: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}duration_minutes'],
+      )!,
+      allDay: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}all_day'],
+      )!,
+      color: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}color'],
+      )!,
+      recurrence: $EventsTable.$converterrecurrencen.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}recurrence'],
+        ),
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $EventsTable createAlias(String alias) {
+    return $EventsTable(attachedDatabase, alias);
+  }
+
+  static TypeConverter<Recurrence, String> $converterrecurrence =
+      const RecurrenceConverter();
+  static TypeConverter<Recurrence?, String?> $converterrecurrencen =
+      NullAwareTypeConverter.wrap($converterrecurrence);
+}
+
+class Event extends DataClass implements Insertable<Event> {
+  final int id;
+  final String title;
+  final String? notes;
+
+  /// Início da primeira ocorrência (a âncora da repetição).
+  final DateTime startAt;
+
+  /// Duração em minutos. Ignorada se [allDay].
+  final int durationMinutes;
+
+  /// Evento de dia inteiro: só o dia de [startAt] importa.
+  final bool allDay;
+
+  /// Cor ARGB para o calendário.
+  final int color;
+  final Recurrence? recurrence;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  const Event({
+    required this.id,
+    required this.title,
+    this.notes,
+    required this.startAt,
+    required this.durationMinutes,
+    required this.allDay,
+    required this.color,
+    this.recurrence,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['title'] = Variable<String>(title);
+    if (!nullToAbsent || notes != null) {
+      map['notes'] = Variable<String>(notes);
+    }
+    map['start_at'] = Variable<DateTime>(startAt);
+    map['duration_minutes'] = Variable<int>(durationMinutes);
+    map['all_day'] = Variable<bool>(allDay);
+    map['color'] = Variable<int>(color);
+    if (!nullToAbsent || recurrence != null) {
+      map['recurrence'] = Variable<String>(
+        $EventsTable.$converterrecurrencen.toSql(recurrence),
+      );
+    }
+    map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  EventsCompanion toCompanion(bool nullToAbsent) {
+    return EventsCompanion(
+      id: Value(id),
+      title: Value(title),
+      notes: notes == null && nullToAbsent
+          ? const Value.absent()
+          : Value(notes),
+      startAt: Value(startAt),
+      durationMinutes: Value(durationMinutes),
+      allDay: Value(allDay),
+      color: Value(color),
+      recurrence: recurrence == null && nullToAbsent
+          ? const Value.absent()
+          : Value(recurrence),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory Event.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return Event(
+      id: serializer.fromJson<int>(json['id']),
+      title: serializer.fromJson<String>(json['title']),
+      notes: serializer.fromJson<String?>(json['notes']),
+      startAt: serializer.fromJson<DateTime>(json['startAt']),
+      durationMinutes: serializer.fromJson<int>(json['durationMinutes']),
+      allDay: serializer.fromJson<bool>(json['allDay']),
+      color: serializer.fromJson<int>(json['color']),
+      recurrence: serializer.fromJson<Recurrence?>(json['recurrence']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'title': serializer.toJson<String>(title),
+      'notes': serializer.toJson<String?>(notes),
+      'startAt': serializer.toJson<DateTime>(startAt),
+      'durationMinutes': serializer.toJson<int>(durationMinutes),
+      'allDay': serializer.toJson<bool>(allDay),
+      'color': serializer.toJson<int>(color),
+      'recurrence': serializer.toJson<Recurrence?>(recurrence),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  Event copyWith({
+    int? id,
+    String? title,
+    Value<String?> notes = const Value.absent(),
+    DateTime? startAt,
+    int? durationMinutes,
+    bool? allDay,
+    int? color,
+    Value<Recurrence?> recurrence = const Value.absent(),
+    DateTime? createdAt,
+    DateTime? updatedAt,
+  }) => Event(
+    id: id ?? this.id,
+    title: title ?? this.title,
+    notes: notes.present ? notes.value : this.notes,
+    startAt: startAt ?? this.startAt,
+    durationMinutes: durationMinutes ?? this.durationMinutes,
+    allDay: allDay ?? this.allDay,
+    color: color ?? this.color,
+    recurrence: recurrence.present ? recurrence.value : this.recurrence,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  Event copyWithCompanion(EventsCompanion data) {
+    return Event(
+      id: data.id.present ? data.id.value : this.id,
+      title: data.title.present ? data.title.value : this.title,
+      notes: data.notes.present ? data.notes.value : this.notes,
+      startAt: data.startAt.present ? data.startAt.value : this.startAt,
+      durationMinutes: data.durationMinutes.present
+          ? data.durationMinutes.value
+          : this.durationMinutes,
+      allDay: data.allDay.present ? data.allDay.value : this.allDay,
+      color: data.color.present ? data.color.value : this.color,
+      recurrence: data.recurrence.present
+          ? data.recurrence.value
+          : this.recurrence,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('Event(')
+          ..write('id: $id, ')
+          ..write('title: $title, ')
+          ..write('notes: $notes, ')
+          ..write('startAt: $startAt, ')
+          ..write('durationMinutes: $durationMinutes, ')
+          ..write('allDay: $allDay, ')
+          ..write('color: $color, ')
+          ..write('recurrence: $recurrence, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    title,
+    notes,
+    startAt,
+    durationMinutes,
+    allDay,
+    color,
+    recurrence,
+    createdAt,
+    updatedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is Event &&
+          other.id == this.id &&
+          other.title == this.title &&
+          other.notes == this.notes &&
+          other.startAt == this.startAt &&
+          other.durationMinutes == this.durationMinutes &&
+          other.allDay == this.allDay &&
+          other.color == this.color &&
+          other.recurrence == this.recurrence &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt);
+}
+
+class EventsCompanion extends UpdateCompanion<Event> {
+  final Value<int> id;
+  final Value<String> title;
+  final Value<String?> notes;
+  final Value<DateTime> startAt;
+  final Value<int> durationMinutes;
+  final Value<bool> allDay;
+  final Value<int> color;
+  final Value<Recurrence?> recurrence;
+  final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
+  const EventsCompanion({
+    this.id = const Value.absent(),
+    this.title = const Value.absent(),
+    this.notes = const Value.absent(),
+    this.startAt = const Value.absent(),
+    this.durationMinutes = const Value.absent(),
+    this.allDay = const Value.absent(),
+    this.color = const Value.absent(),
+    this.recurrence = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+  });
+  EventsCompanion.insert({
+    this.id = const Value.absent(),
+    required String title,
+    this.notes = const Value.absent(),
+    required DateTime startAt,
+    this.durationMinutes = const Value.absent(),
+    this.allDay = const Value.absent(),
+    this.color = const Value.absent(),
+    this.recurrence = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+  }) : title = Value(title),
+       startAt = Value(startAt);
+  static Insertable<Event> custom({
+    Expression<int>? id,
+    Expression<String>? title,
+    Expression<String>? notes,
+    Expression<DateTime>? startAt,
+    Expression<int>? durationMinutes,
+    Expression<bool>? allDay,
+    Expression<int>? color,
+    Expression<String>? recurrence,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (title != null) 'title': title,
+      if (notes != null) 'notes': notes,
+      if (startAt != null) 'start_at': startAt,
+      if (durationMinutes != null) 'duration_minutes': durationMinutes,
+      if (allDay != null) 'all_day': allDay,
+      if (color != null) 'color': color,
+      if (recurrence != null) 'recurrence': recurrence,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+    });
+  }
+
+  EventsCompanion copyWith({
+    Value<int>? id,
+    Value<String>? title,
+    Value<String?>? notes,
+    Value<DateTime>? startAt,
+    Value<int>? durationMinutes,
+    Value<bool>? allDay,
+    Value<int>? color,
+    Value<Recurrence?>? recurrence,
+    Value<DateTime>? createdAt,
+    Value<DateTime>? updatedAt,
+  }) {
+    return EventsCompanion(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      notes: notes ?? this.notes,
+      startAt: startAt ?? this.startAt,
+      durationMinutes: durationMinutes ?? this.durationMinutes,
+      allDay: allDay ?? this.allDay,
+      color: color ?? this.color,
+      recurrence: recurrence ?? this.recurrence,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (notes.present) {
+      map['notes'] = Variable<String>(notes.value);
+    }
+    if (startAt.present) {
+      map['start_at'] = Variable<DateTime>(startAt.value);
+    }
+    if (durationMinutes.present) {
+      map['duration_minutes'] = Variable<int>(durationMinutes.value);
+    }
+    if (allDay.present) {
+      map['all_day'] = Variable<bool>(allDay.value);
+    }
+    if (color.present) {
+      map['color'] = Variable<int>(color.value);
+    }
+    if (recurrence.present) {
+      map['recurrence'] = Variable<String>(
+        $EventsTable.$converterrecurrencen.toSql(recurrence.value),
+      );
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('EventsCompanion(')
+          ..write('id: $id, ')
+          ..write('title: $title, ')
+          ..write('notes: $notes, ')
+          ..write('startAt: $startAt, ')
+          ..write('durationMinutes: $durationMinutes, ')
+          ..write('allDay: $allDay, ')
+          ..write('color: $color, ')
+          ..write('recurrence: $recurrence, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $EventExceptionsTable extends EventExceptions
+    with TableInfo<$EventExceptionsTable, EventException> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $EventExceptionsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _eventIdMeta = const VerificationMeta(
+    'eventId',
+  );
+  @override
+  late final GeneratedColumn<int> eventId = GeneratedColumn<int>(
+    'event_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES events (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _dayMeta = const VerificationMeta('day');
+  @override
+  late final GeneratedColumn<DateTime> day = GeneratedColumn<DateTime>(
+    'day',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [eventId, day];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'event_exceptions';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<EventException> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('event_id')) {
+      context.handle(
+        _eventIdMeta,
+        eventId.isAcceptableOrUnknown(data['event_id']!, _eventIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_eventIdMeta);
+    }
+    if (data.containsKey('day')) {
+      context.handle(
+        _dayMeta,
+        day.isAcceptableOrUnknown(data['day']!, _dayMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_dayMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {eventId, day};
+  @override
+  EventException map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return EventException(
+      eventId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}event_id'],
+      )!,
+      day: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}day'],
+      )!,
+    );
+  }
+
+  @override
+  $EventExceptionsTable createAlias(String alias) {
+    return $EventExceptionsTable(attachedDatabase, alias);
+  }
+}
+
+class EventException extends DataClass implements Insertable<EventException> {
+  final int eventId;
+
+  /// Dia da ocorrência pulada, à meia-noite.
+  final DateTime day;
+  const EventException({required this.eventId, required this.day});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['event_id'] = Variable<int>(eventId);
+    map['day'] = Variable<DateTime>(day);
+    return map;
+  }
+
+  EventExceptionsCompanion toCompanion(bool nullToAbsent) {
+    return EventExceptionsCompanion(eventId: Value(eventId), day: Value(day));
+  }
+
+  factory EventException.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return EventException(
+      eventId: serializer.fromJson<int>(json['eventId']),
+      day: serializer.fromJson<DateTime>(json['day']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'eventId': serializer.toJson<int>(eventId),
+      'day': serializer.toJson<DateTime>(day),
+    };
+  }
+
+  EventException copyWith({int? eventId, DateTime? day}) =>
+      EventException(eventId: eventId ?? this.eventId, day: day ?? this.day);
+  EventException copyWithCompanion(EventExceptionsCompanion data) {
+    return EventException(
+      eventId: data.eventId.present ? data.eventId.value : this.eventId,
+      day: data.day.present ? data.day.value : this.day,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('EventException(')
+          ..write('eventId: $eventId, ')
+          ..write('day: $day')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(eventId, day);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is EventException &&
+          other.eventId == this.eventId &&
+          other.day == this.day);
+}
+
+class EventExceptionsCompanion extends UpdateCompanion<EventException> {
+  final Value<int> eventId;
+  final Value<DateTime> day;
+  final Value<int> rowid;
+  const EventExceptionsCompanion({
+    this.eventId = const Value.absent(),
+    this.day = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  EventExceptionsCompanion.insert({
+    required int eventId,
+    required DateTime day,
+    this.rowid = const Value.absent(),
+  }) : eventId = Value(eventId),
+       day = Value(day);
+  static Insertable<EventException> custom({
+    Expression<int>? eventId,
+    Expression<DateTime>? day,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (eventId != null) 'event_id': eventId,
+      if (day != null) 'day': day,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  EventExceptionsCompanion copyWith({
+    Value<int>? eventId,
+    Value<DateTime>? day,
+    Value<int>? rowid,
+  }) {
+    return EventExceptionsCompanion(
+      eventId: eventId ?? this.eventId,
+      day: day ?? this.day,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (eventId.present) {
+      map['event_id'] = Variable<int>(eventId.value);
+    }
+    if (day.present) {
+      map['day'] = Variable<DateTime>(day.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('EventExceptionsCompanion(')
+          ..write('eventId: $eventId, ')
+          ..write('day: $day, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $EventTagsTable extends EventTags
+    with TableInfo<$EventTagsTable, EventTag> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $EventTagsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _eventIdMeta = const VerificationMeta(
+    'eventId',
+  );
+  @override
+  late final GeneratedColumn<int> eventId = GeneratedColumn<int>(
+    'event_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES events (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _tagIdMeta = const VerificationMeta('tagId');
+  @override
+  late final GeneratedColumn<int> tagId = GeneratedColumn<int>(
+    'tag_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES tags (id) ON DELETE CASCADE',
+    ),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [eventId, tagId];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'event_tags';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<EventTag> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('event_id')) {
+      context.handle(
+        _eventIdMeta,
+        eventId.isAcceptableOrUnknown(data['event_id']!, _eventIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_eventIdMeta);
+    }
+    if (data.containsKey('tag_id')) {
+      context.handle(
+        _tagIdMeta,
+        tagId.isAcceptableOrUnknown(data['tag_id']!, _tagIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_tagIdMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {eventId, tagId};
+  @override
+  EventTag map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return EventTag(
+      eventId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}event_id'],
+      )!,
+      tagId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}tag_id'],
+      )!,
+    );
+  }
+
+  @override
+  $EventTagsTable createAlias(String alias) {
+    return $EventTagsTable(attachedDatabase, alias);
+  }
+}
+
+class EventTag extends DataClass implements Insertable<EventTag> {
+  final int eventId;
+  final int tagId;
+  const EventTag({required this.eventId, required this.tagId});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['event_id'] = Variable<int>(eventId);
+    map['tag_id'] = Variable<int>(tagId);
+    return map;
+  }
+
+  EventTagsCompanion toCompanion(bool nullToAbsent) {
+    return EventTagsCompanion(eventId: Value(eventId), tagId: Value(tagId));
+  }
+
+  factory EventTag.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return EventTag(
+      eventId: serializer.fromJson<int>(json['eventId']),
+      tagId: serializer.fromJson<int>(json['tagId']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'eventId': serializer.toJson<int>(eventId),
+      'tagId': serializer.toJson<int>(tagId),
+    };
+  }
+
+  EventTag copyWith({int? eventId, int? tagId}) =>
+      EventTag(eventId: eventId ?? this.eventId, tagId: tagId ?? this.tagId);
+  EventTag copyWithCompanion(EventTagsCompanion data) {
+    return EventTag(
+      eventId: data.eventId.present ? data.eventId.value : this.eventId,
+      tagId: data.tagId.present ? data.tagId.value : this.tagId,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('EventTag(')
+          ..write('eventId: $eventId, ')
+          ..write('tagId: $tagId')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(eventId, tagId);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is EventTag &&
+          other.eventId == this.eventId &&
+          other.tagId == this.tagId);
+}
+
+class EventTagsCompanion extends UpdateCompanion<EventTag> {
+  final Value<int> eventId;
+  final Value<int> tagId;
+  final Value<int> rowid;
+  const EventTagsCompanion({
+    this.eventId = const Value.absent(),
+    this.tagId = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  EventTagsCompanion.insert({
+    required int eventId,
+    required int tagId,
+    this.rowid = const Value.absent(),
+  }) : eventId = Value(eventId),
+       tagId = Value(tagId);
+  static Insertable<EventTag> custom({
+    Expression<int>? eventId,
+    Expression<int>? tagId,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (eventId != null) 'event_id': eventId,
+      if (tagId != null) 'tag_id': tagId,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  EventTagsCompanion copyWith({
+    Value<int>? eventId,
+    Value<int>? tagId,
+    Value<int>? rowid,
+  }) {
+    return EventTagsCompanion(
+      eventId: eventId ?? this.eventId,
+      tagId: tagId ?? this.tagId,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (eventId.present) {
+      map['event_id'] = Variable<int>(eventId.value);
+    }
+    if (tagId.present) {
+      map['tag_id'] = Variable<int>(tagId.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('EventTagsCompanion(')
+          ..write('eventId: $eventId, ')
+          ..write('tagId: $tagId, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
   late final $TasksTable tasks = $TasksTable(this);
   late final $TagsTable tags = $TagsTable(this);
   late final $TaskTagsTable taskTags = $TaskTagsTable(this);
+  late final $EventsTable events = $EventsTable(this);
+  late final $EventExceptionsTable eventExceptions = $EventExceptionsTable(
+    this,
+  );
+  late final $EventTagsTable eventTags = $EventTagsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
   @override
-  List<DatabaseSchemaEntity> get allSchemaEntities => [tasks, tags, taskTags];
+  List<DatabaseSchemaEntity> get allSchemaEntities => [
+    tasks,
+    tags,
+    taskTags,
+    events,
+    eventExceptions,
+    eventTags,
+  ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
     WritePropagation(
@@ -1153,6 +2317,27 @@ abstract class _$AppDatabase extends GeneratedDatabase {
       ),
       result: [TableUpdate('task_tags', kind: UpdateKind.delete)],
     ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'events',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('event_exceptions', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'events',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('event_tags', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'tags',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('event_tags', kind: UpdateKind.delete)],
+    ),
   ]);
 }
 
@@ -1165,6 +2350,8 @@ typedef $$TasksTableCreateCompanionBuilder = TasksCompanion Function({
   Value<bool> dueHasTime,
   Value<int> estimatedPomodoros,
   Value<int> completedPomodoros,
+  Value<Recurrence?> recurrence,
+  Value<int?> repeatedFromId,
   Value<DateTime?> completedAt,
   Value<DateTime> createdAt,
   Value<DateTime> updatedAt,
@@ -1178,6 +2365,8 @@ typedef $$TasksTableUpdateCompanionBuilder = TasksCompanion Function({
   Value<bool> dueHasTime,
   Value<int> estimatedPomodoros,
   Value<int> completedPomodoros,
+  Value<Recurrence?> recurrence,
+  Value<int?> repeatedFromId,
   Value<DateTime?> completedAt,
   Value<DateTime> createdAt,
   Value<DateTime> updatedAt,
@@ -1253,6 +2442,17 @@ class $$TasksTableFilterComposer extends Composer<_$AppDatabase, $TasksTable> {
 
   ColumnFilters<int> get completedPomodoros => $composableBuilder(
     column: $table.completedPomodoros,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<Recurrence?, Recurrence, String>
+  get recurrence => $composableBuilder(
+    column: $table.recurrence,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+
+  ColumnFilters<int> get repeatedFromId => $composableBuilder(
+    column: $table.repeatedFromId,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -1346,6 +2546,16 @@ class $$TasksTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get recurrence => $composableBuilder(
+    column: $table.recurrence,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get repeatedFromId => $composableBuilder(
+    column: $table.repeatedFromId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get completedAt => $composableBuilder(
     column: $table.completedAt,
     builder: (column) => ColumnOrderings(column),
@@ -1398,6 +2608,17 @@ class $$TasksTableAnnotationComposer
 
   GeneratedColumn<int> get completedPomodoros => $composableBuilder(
     column: $table.completedPomodoros,
+    builder: (column) => column,
+  );
+
+  GeneratedColumnWithTypeConverter<Recurrence?, String> get recurrence =>
+      $composableBuilder(
+        column: $table.recurrence,
+        builder: (column) => column,
+      );
+
+  GeneratedColumn<int> get repeatedFromId => $composableBuilder(
+    column: $table.repeatedFromId,
     builder: (column) => column,
   );
 
@@ -1474,6 +2695,8 @@ class $$TasksTableTableManager
                 Value<bool> dueHasTime = const Value.absent(),
                 Value<int> estimatedPomodoros = const Value.absent(),
                 Value<int> completedPomodoros = const Value.absent(),
+                Value<Recurrence?> recurrence = const Value.absent(),
+                Value<int?> repeatedFromId = const Value.absent(),
                 Value<DateTime?> completedAt = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
@@ -1486,6 +2709,8 @@ class $$TasksTableTableManager
                 dueHasTime: dueHasTime,
                 estimatedPomodoros: estimatedPomodoros,
                 completedPomodoros: completedPomodoros,
+                recurrence: recurrence,
+                repeatedFromId: repeatedFromId,
                 completedAt: completedAt,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
@@ -1500,6 +2725,8 @@ class $$TasksTableTableManager
                 Value<bool> dueHasTime = const Value.absent(),
                 Value<int> estimatedPomodoros = const Value.absent(),
                 Value<int> completedPomodoros = const Value.absent(),
+                Value<Recurrence?> recurrence = const Value.absent(),
+                Value<int?> repeatedFromId = const Value.absent(),
                 Value<DateTime?> completedAt = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
@@ -1512,6 +2739,8 @@ class $$TasksTableTableManager
                 dueHasTime: dueHasTime,
                 estimatedPomodoros: estimatedPomodoros,
                 completedPomodoros: completedPomodoros,
+                recurrence: recurrence,
+                repeatedFromId: repeatedFromId,
                 completedAt: completedAt,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
@@ -1602,6 +2831,24 @@ final class $$TagsTableReferences
       manager.$state.copyWith(prefetchedData: cache),
     );
   }
+
+  static MultiTypedResultKey<$EventTagsTable, List<EventTag>>
+  _eventTagsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.eventTags,
+    aliasName: 'tags__id__event_tags__tag_id',
+  );
+
+  $$EventTagsTableProcessedTableManager get eventTagsRefs {
+    final manager = $$EventTagsTableTableManager(
+      $_db,
+      $_db.eventTags,
+    ).filter((f) => f.tagId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_eventTagsRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
 }
 
 class $$TagsTableFilterComposer extends Composer<_$AppDatabase, $TagsTable> {
@@ -1643,6 +2890,31 @@ class $$TagsTableFilterComposer extends Composer<_$AppDatabase, $TagsTable> {
           }) => $$TaskTagsTableFilterComposer(
             $db: $db,
             $table: $db.taskTags,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> eventTagsRefs(
+    Expression<bool> Function($$EventTagsTableFilterComposer f) f,
+  ) {
+    final $$EventTagsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.eventTags,
+      getReferencedColumn: (t) => t.tagId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$EventTagsTableFilterComposer(
+            $db: $db,
+            $table: $db.eventTags,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -1719,6 +2991,31 @@ class $$TagsTableAnnotationComposer
     );
     return f(composer);
   }
+
+  Expression<T> eventTagsRefs<T extends Object>(
+    Expression<T> Function($$EventTagsTableAnnotationComposer a) f,
+  ) {
+    final $$EventTagsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.eventTags,
+      getReferencedColumn: (t) => t.tagId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$EventTagsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.eventTags,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$TagsTableTableManager
@@ -1734,7 +3031,7 @@ class $$TagsTableTableManager
           $$TagsTableUpdateCompanionBuilder,
           (Tag, $$TagsTableReferences),
           Tag,
-          PrefetchHooks Function({bool taskTagsRefs})
+          PrefetchHooks Function({bool taskTagsRefs, bool eventTagsRefs})
         > {
   $$TagsTableTableManager(_$AppDatabase db, $TagsTable table)
     : super(
@@ -1765,34 +3062,56 @@ class $$TagsTableTableManager
                 ),
               )
               .toList(),
-          prefetchHooksCallback: ({taskTagsRefs = false}) {
-            return PrefetchHooks(
-              db: db,
-              explicitlyWatchedTables: [if (taskTagsRefs) db.taskTags],
-              addJoins: null,
-              getPrefetchedDataCallback: (items) async {
-                return [
-                  if (taskTagsRefs)
-                    await $_getPrefetchedDataByColumns<
-                      Tag,
-                      $TagsTable,
-                      TaskTag,
-                      $TaskTagsTable
-                    >(
-                      currentTable: table,
-                      referencedTable: $$TagsTableReferences._taskTagsRefsTable(
-                        db,
-                      ),
-                      managerFromTypedResult: (p0) =>
-                          $$TagsTableReferences(db, table, p0).taskTagsRefs,
-                      currentColumn: 'id',
-                      referencedColumn: 'tag_id',
-                      typedResults: items,
-                    ),
-                ];
+          prefetchHooksCallback:
+              ({taskTagsRefs = false, eventTagsRefs = false}) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [
+                    if (taskTagsRefs) db.taskTags,
+                    if (eventTagsRefs) db.eventTags,
+                  ],
+                  addJoins: null,
+                  getPrefetchedDataCallback: (items) async {
+                    return [
+                      if (taskTagsRefs)
+                        await $_getPrefetchedDataByColumns<
+                          Tag,
+                          $TagsTable,
+                          TaskTag,
+                          $TaskTagsTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$TagsTableReferences
+                              ._taskTagsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$TagsTableReferences(db, table, p0).taskTagsRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'tag_id',
+                          typedResults: items,
+                        ),
+                      if (eventTagsRefs)
+                        await $_getPrefetchedDataByColumns<
+                          Tag,
+                          $TagsTable,
+                          EventTag,
+                          $EventTagsTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$TagsTableReferences
+                              ._eventTagsRefsTable(db),
+                          managerFromTypedResult: (p0) => $$TagsTableReferences(
+                            db,
+                            table,
+                            p0,
+                          ).eventTagsRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'tag_id',
+                          typedResults: items,
+                        ),
+                    ];
+                  },
+                );
               },
-            );
-          },
         ),
       );
 }
@@ -1809,7 +3128,7 @@ typedef $$TagsTableProcessedTableManager =
       $$TagsTableUpdateCompanionBuilder,
       (Tag, $$TagsTableReferences),
       Tag,
-      PrefetchHooks Function({bool taskTagsRefs})
+      PrefetchHooks Function({bool taskTagsRefs, bool eventTagsRefs})
     >;
 typedef $$TaskTagsTableCreateCompanionBuilder = TaskTagsCompanion Function({
   required int taskId,
@@ -2148,6 +3467,1101 @@ typedef $$TaskTagsTableProcessedTableManager =
       TaskTag,
       PrefetchHooks Function({bool taskId, bool tagId})
     >;
+typedef $$EventsTableCreateCompanionBuilder = EventsCompanion Function({
+  Value<int> id,
+  required String title,
+  Value<String?> notes,
+  required DateTime startAt,
+  Value<int> durationMinutes,
+  Value<bool> allDay,
+  Value<int> color,
+  Value<Recurrence?> recurrence,
+  Value<DateTime> createdAt,
+  Value<DateTime> updatedAt,
+});
+typedef $$EventsTableUpdateCompanionBuilder = EventsCompanion Function({
+  Value<int> id,
+  Value<String> title,
+  Value<String?> notes,
+  Value<DateTime> startAt,
+  Value<int> durationMinutes,
+  Value<bool> allDay,
+  Value<int> color,
+  Value<Recurrence?> recurrence,
+  Value<DateTime> createdAt,
+  Value<DateTime> updatedAt,
+});
+
+final class $$EventsTableReferences
+    extends BaseReferences<_$AppDatabase, $EventsTable, Event> {
+  $$EventsTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static MultiTypedResultKey<$EventExceptionsTable, List<EventException>>
+  _eventExceptionsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.eventExceptions,
+    aliasName: 'events__id__event_exceptions__event_id',
+  );
+
+  $$EventExceptionsTableProcessedTableManager get eventExceptionsRefs {
+    final manager = $$EventExceptionsTableTableManager(
+      $_db,
+      $_db.eventExceptions,
+    ).filter((f) => f.eventId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _eventExceptionsRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<$EventTagsTable, List<EventTag>>
+  _eventTagsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.eventTags,
+    aliasName: 'events__id__event_tags__event_id',
+  );
+
+  $$EventTagsTableProcessedTableManager get eventTagsRefs {
+    final manager = $$EventTagsTableTableManager(
+      $_db,
+      $_db.eventTags,
+    ).filter((f) => f.eventId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_eventTagsRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+}
+
+class $$EventsTableFilterComposer
+    extends Composer<_$AppDatabase, $EventsTable> {
+  $$EventsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get notes => $composableBuilder(
+    column: $table.notes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get startAt => $composableBuilder(
+    column: $table.startAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get durationMinutes => $composableBuilder(
+    column: $table.durationMinutes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get allDay => $composableBuilder(
+    column: $table.allDay,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get color => $composableBuilder(
+    column: $table.color,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<Recurrence?, Recurrence, String>
+  get recurrence => $composableBuilder(
+    column: $table.recurrence,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  Expression<bool> eventExceptionsRefs(
+    Expression<bool> Function($$EventExceptionsTableFilterComposer f) f,
+  ) {
+    final $$EventExceptionsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.eventExceptions,
+      getReferencedColumn: (t) => t.eventId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$EventExceptionsTableFilterComposer(
+            $db: $db,
+            $table: $db.eventExceptions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> eventTagsRefs(
+    Expression<bool> Function($$EventTagsTableFilterComposer f) f,
+  ) {
+    final $$EventTagsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.eventTags,
+      getReferencedColumn: (t) => t.eventId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$EventTagsTableFilterComposer(
+            $db: $db,
+            $table: $db.eventTags,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $$EventsTableOrderingComposer
+    extends Composer<_$AppDatabase, $EventsTable> {
+  $$EventsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get notes => $composableBuilder(
+    column: $table.notes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get startAt => $composableBuilder(
+    column: $table.startAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get durationMinutes => $composableBuilder(
+    column: $table.durationMinutes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get allDay => $composableBuilder(
+    column: $table.allDay,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get color => $composableBuilder(
+    column: $table.color,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get recurrence => $composableBuilder(
+    column: $table.recurrence,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$EventsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $EventsTable> {
+  $$EventsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<String> get notes =>
+      $composableBuilder(column: $table.notes, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get startAt =>
+      $composableBuilder(column: $table.startAt, builder: (column) => column);
+
+  GeneratedColumn<int> get durationMinutes => $composableBuilder(
+    column: $table.durationMinutes,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get allDay =>
+      $composableBuilder(column: $table.allDay, builder: (column) => column);
+
+  GeneratedColumn<int> get color =>
+      $composableBuilder(column: $table.color, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<Recurrence?, String> get recurrence =>
+      $composableBuilder(
+        column: $table.recurrence,
+        builder: (column) => column,
+      );
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  Expression<T> eventExceptionsRefs<T extends Object>(
+    Expression<T> Function($$EventExceptionsTableAnnotationComposer a) f,
+  ) {
+    final $$EventExceptionsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.eventExceptions,
+      getReferencedColumn: (t) => t.eventId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$EventExceptionsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.eventExceptions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<T> eventTagsRefs<T extends Object>(
+    Expression<T> Function($$EventTagsTableAnnotationComposer a) f,
+  ) {
+    final $$EventTagsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.eventTags,
+      getReferencedColumn: (t) => t.eventId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$EventTagsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.eventTags,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $$EventsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $EventsTable,
+          Event,
+          $$EventsTableFilterComposer,
+          $$EventsTableOrderingComposer,
+          $$EventsTableAnnotationComposer,
+          $$EventsTableCreateCompanionBuilder,
+          $$EventsTableUpdateCompanionBuilder,
+          (Event, $$EventsTableReferences),
+          Event,
+          PrefetchHooks Function({bool eventExceptionsRefs, bool eventTagsRefs})
+        > {
+  $$EventsTableTableManager(_$AppDatabase db, $EventsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$EventsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$EventsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$EventsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<String?> notes = const Value.absent(),
+                Value<DateTime> startAt = const Value.absent(),
+                Value<int> durationMinutes = const Value.absent(),
+                Value<bool> allDay = const Value.absent(),
+                Value<int> color = const Value.absent(),
+                Value<Recurrence?> recurrence = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+              }) => EventsCompanion(
+                id: id,
+                title: title,
+                notes: notes,
+                startAt: startAt,
+                durationMinutes: durationMinutes,
+                allDay: allDay,
+                color: color,
+                recurrence: recurrence,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String title,
+                Value<String?> notes = const Value.absent(),
+                required DateTime startAt,
+                Value<int> durationMinutes = const Value.absent(),
+                Value<bool> allDay = const Value.absent(),
+                Value<int> color = const Value.absent(),
+                Value<Recurrence?> recurrence = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+              }) => EventsCompanion.insert(
+                id: id,
+                title: title,
+                notes: notes,
+                startAt: startAt,
+                durationMinutes: durationMinutes,
+                allDay: allDay,
+                color: color,
+                recurrence: recurrence,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$EventsTable, Event>(table),
+                  $$EventsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback:
+              ({eventExceptionsRefs = false, eventTagsRefs = false}) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [
+                    if (eventExceptionsRefs) db.eventExceptions,
+                    if (eventTagsRefs) db.eventTags,
+                  ],
+                  addJoins: null,
+                  getPrefetchedDataCallback: (items) async {
+                    return [
+                      if (eventExceptionsRefs)
+                        await $_getPrefetchedDataByColumns<
+                          Event,
+                          $EventsTable,
+                          EventException,
+                          $EventExceptionsTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$EventsTableReferences
+                              ._eventExceptionsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$EventsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).eventExceptionsRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'event_id',
+                          typedResults: items,
+                        ),
+                      if (eventTagsRefs)
+                        await $_getPrefetchedDataByColumns<
+                          Event,
+                          $EventsTable,
+                          EventTag,
+                          $EventTagsTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$EventsTableReferences
+                              ._eventTagsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$EventsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).eventTagsRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'event_id',
+                          typedResults: items,
+                        ),
+                    ];
+                  },
+                );
+              },
+        ),
+      );
+}
+
+typedef $$EventsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $EventsTable,
+      Event,
+      $$EventsTableFilterComposer,
+      $$EventsTableOrderingComposer,
+      $$EventsTableAnnotationComposer,
+      $$EventsTableCreateCompanionBuilder,
+      $$EventsTableUpdateCompanionBuilder,
+      (Event, $$EventsTableReferences),
+      Event,
+      PrefetchHooks Function({bool eventExceptionsRefs, bool eventTagsRefs})
+    >;
+typedef $$EventExceptionsTableCreateCompanionBuilder =
+    EventExceptionsCompanion Function({
+      required int eventId,
+      required DateTime day,
+      Value<int> rowid,
+    });
+typedef $$EventExceptionsTableUpdateCompanionBuilder =
+    EventExceptionsCompanion Function({
+      Value<int> eventId,
+      Value<DateTime> day,
+      Value<int> rowid,
+    });
+
+final class $$EventExceptionsTableReferences
+    extends
+        BaseReferences<_$AppDatabase, $EventExceptionsTable, EventException> {
+  $$EventExceptionsTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $EventsTable _eventIdTable(_$AppDatabase db) =>
+      db.events.createAlias('event_exceptions__event_id__events__id');
+
+  $$EventsTableProcessedTableManager get eventId {
+    final $_column = $_itemColumn<int>('event_id')!;
+
+    final manager = $$EventsTableTableManager(
+      $_db,
+      $_db.events,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_eventIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$EventExceptionsTableFilterComposer
+    extends Composer<_$AppDatabase, $EventExceptionsTable> {
+  $$EventExceptionsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<DateTime> get day => $composableBuilder(
+    column: $table.day,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$EventsTableFilterComposer get eventId {
+    final $$EventsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.eventId,
+      referencedTable: $db.events,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$EventsTableFilterComposer(
+            $db: $db,
+            $table: $db.events,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$EventExceptionsTableOrderingComposer
+    extends Composer<_$AppDatabase, $EventExceptionsTable> {
+  $$EventExceptionsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<DateTime> get day => $composableBuilder(
+    column: $table.day,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$EventsTableOrderingComposer get eventId {
+    final $$EventsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.eventId,
+      referencedTable: $db.events,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$EventsTableOrderingComposer(
+            $db: $db,
+            $table: $db.events,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$EventExceptionsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $EventExceptionsTable> {
+  $$EventExceptionsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<DateTime> get day =>
+      $composableBuilder(column: $table.day, builder: (column) => column);
+
+  $$EventsTableAnnotationComposer get eventId {
+    final $$EventsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.eventId,
+      referencedTable: $db.events,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$EventsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.events,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$EventExceptionsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $EventExceptionsTable,
+          EventException,
+          $$EventExceptionsTableFilterComposer,
+          $$EventExceptionsTableOrderingComposer,
+          $$EventExceptionsTableAnnotationComposer,
+          $$EventExceptionsTableCreateCompanionBuilder,
+          $$EventExceptionsTableUpdateCompanionBuilder,
+          (EventException, $$EventExceptionsTableReferences),
+          EventException,
+          PrefetchHooks Function({bool eventId})
+        > {
+  $$EventExceptionsTableTableManager(
+    _$AppDatabase db,
+    $EventExceptionsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$EventExceptionsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$EventExceptionsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$EventExceptionsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> eventId = const Value.absent(),
+                Value<DateTime> day = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => EventExceptionsCompanion(
+                eventId: eventId,
+                day: day,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required int eventId,
+                required DateTime day,
+                Value<int> rowid = const Value.absent(),
+              }) => EventExceptionsCompanion.insert(
+                eventId: eventId,
+                day: day,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$EventExceptionsTable, EventException>(table),
+                  $$EventExceptionsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({eventId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (eventId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.eventId,
+                        referencedTable: $$EventExceptionsTableReferences
+                            ._eventIdTable(db),
+                        referencedColumn: $$EventExceptionsTableReferences
+                            ._eventIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$EventExceptionsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $EventExceptionsTable,
+      EventException,
+      $$EventExceptionsTableFilterComposer,
+      $$EventExceptionsTableOrderingComposer,
+      $$EventExceptionsTableAnnotationComposer,
+      $$EventExceptionsTableCreateCompanionBuilder,
+      $$EventExceptionsTableUpdateCompanionBuilder,
+      (EventException, $$EventExceptionsTableReferences),
+      EventException,
+      PrefetchHooks Function({bool eventId})
+    >;
+typedef $$EventTagsTableCreateCompanionBuilder = EventTagsCompanion Function({
+  required int eventId,
+  required int tagId,
+  Value<int> rowid,
+});
+typedef $$EventTagsTableUpdateCompanionBuilder = EventTagsCompanion Function({
+  Value<int> eventId,
+  Value<int> tagId,
+  Value<int> rowid,
+});
+
+final class $$EventTagsTableReferences
+    extends BaseReferences<_$AppDatabase, $EventTagsTable, EventTag> {
+  $$EventTagsTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $EventsTable _eventIdTable(_$AppDatabase db) =>
+      db.events.createAlias('event_tags__event_id__events__id');
+
+  $$EventsTableProcessedTableManager get eventId {
+    final $_column = $_itemColumn<int>('event_id')!;
+
+    final manager = $$EventsTableTableManager(
+      $_db,
+      $_db.events,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_eventIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static $TagsTable _tagIdTable(_$AppDatabase db) =>
+      db.tags.createAlias('event_tags__tag_id__tags__id');
+
+  $$TagsTableProcessedTableManager get tagId {
+    final $_column = $_itemColumn<int>('tag_id')!;
+
+    final manager = $$TagsTableTableManager(
+      $_db,
+      $_db.tags,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_tagIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$EventTagsTableFilterComposer
+    extends Composer<_$AppDatabase, $EventTagsTable> {
+  $$EventTagsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  $$EventsTableFilterComposer get eventId {
+    final $$EventsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.eventId,
+      referencedTable: $db.events,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$EventsTableFilterComposer(
+            $db: $db,
+            $table: $db.events,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$TagsTableFilterComposer get tagId {
+    final $$TagsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.tagId,
+      referencedTable: $db.tags,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TagsTableFilterComposer(
+            $db: $db,
+            $table: $db.tags,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$EventTagsTableOrderingComposer
+    extends Composer<_$AppDatabase, $EventTagsTable> {
+  $$EventTagsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  $$EventsTableOrderingComposer get eventId {
+    final $$EventsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.eventId,
+      referencedTable: $db.events,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$EventsTableOrderingComposer(
+            $db: $db,
+            $table: $db.events,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$TagsTableOrderingComposer get tagId {
+    final $$TagsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.tagId,
+      referencedTable: $db.tags,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TagsTableOrderingComposer(
+            $db: $db,
+            $table: $db.tags,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$EventTagsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $EventTagsTable> {
+  $$EventTagsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  $$EventsTableAnnotationComposer get eventId {
+    final $$EventsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.eventId,
+      referencedTable: $db.events,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$EventsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.events,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$TagsTableAnnotationComposer get tagId {
+    final $$TagsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.tagId,
+      referencedTable: $db.tags,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TagsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.tags,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$EventTagsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $EventTagsTable,
+          EventTag,
+          $$EventTagsTableFilterComposer,
+          $$EventTagsTableOrderingComposer,
+          $$EventTagsTableAnnotationComposer,
+          $$EventTagsTableCreateCompanionBuilder,
+          $$EventTagsTableUpdateCompanionBuilder,
+          (EventTag, $$EventTagsTableReferences),
+          EventTag,
+          PrefetchHooks Function({bool eventId, bool tagId})
+        > {
+  $$EventTagsTableTableManager(_$AppDatabase db, $EventTagsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$EventTagsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$EventTagsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$EventTagsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> eventId = const Value.absent(),
+                Value<int> tagId = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => EventTagsCompanion(
+                eventId: eventId,
+                tagId: tagId,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required int eventId,
+                required int tagId,
+                Value<int> rowid = const Value.absent(),
+              }) => EventTagsCompanion.insert(
+                eventId: eventId,
+                tagId: tagId,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$EventTagsTable, EventTag>(table),
+                  $$EventTagsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({eventId = false, tagId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (eventId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.eventId,
+                        referencedTable: $$EventTagsTableReferences
+                            ._eventIdTable(db),
+                        referencedColumn: $$EventTagsTableReferences
+                            ._eventIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+                    if (tagId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.tagId,
+                        referencedTable: $$EventTagsTableReferences._tagIdTable(
+                          db,
+                        ),
+                        referencedColumn: $$EventTagsTableReferences
+                            ._tagIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$EventTagsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $EventTagsTable,
+      EventTag,
+      $$EventTagsTableFilterComposer,
+      $$EventTagsTableOrderingComposer,
+      $$EventTagsTableAnnotationComposer,
+      $$EventTagsTableCreateCompanionBuilder,
+      $$EventTagsTableUpdateCompanionBuilder,
+      (EventTag, $$EventTagsTableReferences),
+      EventTag,
+      PrefetchHooks Function({bool eventId, bool tagId})
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -2157,4 +4571,10 @@ class $AppDatabaseManager {
   $$TagsTableTableManager get tags => $$TagsTableTableManager(_db, _db.tags);
   $$TaskTagsTableTableManager get taskTags =>
       $$TaskTagsTableTableManager(_db, _db.taskTags);
+  $$EventsTableTableManager get events =>
+      $$EventsTableTableManager(_db, _db.events);
+  $$EventExceptionsTableTableManager get eventExceptions =>
+      $$EventExceptionsTableTableManager(_db, _db.eventExceptions);
+  $$EventTagsTableTableManager get eventTags =>
+      $$EventTagsTableTableManager(_db, _db.eventTags);
 }
