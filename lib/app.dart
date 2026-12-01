@@ -9,6 +9,7 @@ import 'features/pomodoro/pomodoro_controller.dart';
 import 'features/pomodoro/pomodoro_scope.dart';
 import 'features/sync/sync_controller.dart';
 import 'features/tags/tag_scope.dart';
+import 'features/update/update_controller.dart';
 import 'ui/app_theme.dart';
 
 class TdahApp extends StatelessWidget {
@@ -20,6 +21,7 @@ class TdahApp extends StatelessWidget {
     required this.sync,
     required this.pomodoro,
     this.notifications,
+    this.updates,
   });
 
   /// Dá acesso aos eventos e às tasks (`agenda.tasks`).
@@ -39,6 +41,9 @@ class TdahApp extends StatelessWidget {
 
   /// Avisos do sistema (tasks, agenda e pomodoro). Fica de fora nos testes.
   final NotificationController? notifications;
+
+  /// Atualização pelo GitHub. Fica de fora nos testes.
+  final UpdateController? updates;
 
   @override
   Widget build(BuildContext context) {
@@ -64,6 +69,7 @@ class TdahApp extends StatelessWidget {
             sync: sync,
             pomodoro: pomodoro,
             notifications: notifications,
+            updates: updates,
           ),
         ),
       ),

@@ -9,18 +9,28 @@ import '../notifications/notification_controller.dart';
 import '../notifications/notifications_page.dart';
 import '../tags/tag_scope.dart';
 import '../tags/tags_page.dart';
+import '../update/update_card.dart';
+import '../update/update_controller.dart';
 import '../../ui/app_theme.dart';
 import '../../ui/widgets.dart';
 import 'sync_controller.dart';
 
-/// Ajustes: tags, avisos e sincronização por pasta (Syncthing).
+/// Ajustes: tags, avisos, atualização e sincronização por pasta (Syncthing).
 class SyncPage extends StatelessWidget {
-  const SyncPage({super.key, required this.controller, this.notifications});
+  const SyncPage({
+    super.key,
+    required this.controller,
+    this.notifications,
+    this.updates,
+  });
 
   final SyncController controller;
 
   /// Avisos do sistema (fica de fora nos testes).
   final NotificationController? notifications;
+
+  /// Atualização pelo GitHub (fica de fora nos testes).
+  final UpdateController? updates;
 
   @override
   Widget build(BuildContext context) {
@@ -28,18 +38,22 @@ class SyncPage extends StatelessWidget {
       appBar: AppBar(title: const Text('Ajustes')),
       body: ListenableBuilder(
         listenable: controller,
-        builder: (context, _) =>
-            _Body(controller: controller, notifications: notifications),
+        builder: (context, _) => _Body(
+          controller: controller,
+          notifications: notifications,
+          updates: updates,
+        ),
       ),
     );
   }
 }
 
 class _Body extends StatelessWidget {
-  const _Body({required this.controller, this.notifications});
+  const _Body({required this.controller, this.notifications, this.updates});
 
   final SyncController controller;
   final NotificationController? notifications;
+  final UpdateController? updates;
 
   static final _when = DateFormat("d 'de' MMM, HH:mm", 'pt_BR');
 
@@ -86,6 +100,10 @@ class _Body extends StatelessWidget {
               ),
             ),
           ),
+        ],
+        if (updates case final u?) ...[
+          const SectionLabel('Atualização'),
+          UpdateCard(controller: u),
         ],
         const SectionLabel('Sincronização'),
         Text(

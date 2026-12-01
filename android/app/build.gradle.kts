@@ -32,11 +32,24 @@ android {
         versionName = flutter.versionName
     }
 
+    // Assinatura fixa (chave nos segredos do GitHub): o Android só instala
+    // uma versão nova por cima da antiga se as duas tiverem a mesma chave.
+    // Sem a chave (ex.: build local), assina com a chave de debug.
+    val chave = System.getenv("ANDROID_KEYSTORE_PATH")
+    signingConfigs {
+        if (chave != null) {
+            create("tdah") {
+                storeFile = file(chave)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = "tdah"
+                keyPassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (chave != null) "tdah" else "debug")
         }
     }
 }
@@ -53,4 +66,6 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    // FileProvider (entregar o APK da atualização ao instalador).
+    implementation("androidx.core:core:1.13.1")
 }

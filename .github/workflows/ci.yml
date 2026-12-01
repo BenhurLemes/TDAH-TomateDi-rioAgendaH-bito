@@ -6,6 +6,12 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Cada run tem um número que só cresce: vira a versão do app (1.0.N) e o
+# número que o app compara para saber se tem atualização.
+env:
+  VERSAO: 1.0.${{ github.run_number }}
+  BUILD: ${{ github.run_number }}
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -39,7 +45,8 @@ jobs:
           done
           exit 1
 
-  # Gera os instaláveis para baixar na aba "Actions" do GitHub.
+  # Gera os instaláveis (artefatos na aba "Actions"; na main também viram
+  # Release, de onde o app se atualiza).
   build:
     needs: test
     strategy:
@@ -79,6 +86,22 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ninja-build libgtk-3-dev libx11-dev libxi-dev
       - run: flutter pub get
+      # Chave fixa do Android (segredos ANDROID_KEYSTORE_BASE64 e
+      # ANDROID_KEYSTORE_PASSWORD): sem ela o celular recusa instalar a versão
+      # nova por cima da antiga.
+      - name: Chave do Android
+        if: matrix.target == 'android'
+        env:
+          CHAVE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          SENHA: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$CHAVE" ]; then
+            echo "::warning::Sem a chave do Android nos segredos: o APK sai com a chave de debug e não atualiza por cima."
+            exit 0
+          fi
+          echo "$CHAVE" | base64 -d > "$RUNNER_TEMP/tdah.jks"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/tdah.jks" >> "$GITHUB_ENV"
+          echo "ANDROID_KEYSTORE_PASSWORD=$SENHA" >> "$GITHUB_ENV"
       # O pacote sqlite3 baixa a biblioteca pré-compilada do GitHub durante o
       # build. Guardar esse download no cache evita baixar de novo a cada run.
       - uses: actions/cache@v4
@@ -93,7 +116,9 @@ jobs:
         run: |
           espera=60
           for tentativa in 1 2 3 4; do
-            ${{ matrix.cmd }} && exit 0
+            ${{ matrix.cmd }} --build-name=$VERSAO --build-number=$BUILD \
+              --dart-define=APP_VERSION=$VERSAO --dart-define=APP_BUILD=$BUILD \
+              --dart-define=APP_REPO=$GITHUB_REPOSITORY && exit 0
             [ "$tentativa" = 4 ] && break
             echo "Build falhou (tentativa $tentativa). Tentando de novo em $espera s..."
             sleep $espera
@@ -104,3 +129,38 @@ jobs:
         with:
           name: tdah-app-${{ matrix.target }}
           path: ${{ matrix.path }}
+
+  # Na main: publica uma Release "v1.0.N" com os três instaláveis. O app
+  # procura a última Release e se atualiza sozinho; os links fixos ficam em
+  # https://github.com/<dono>/<repo>/releases/latest/download/<arquivo>.
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artefatos
+      - name: Empacotar
+        run: |
+          mkdir pacotes
+          cp artefatos/tdah-app-android/app-release.apk pacotes/tdah-android.apk
+          (cd artefatos/tdah-app-windows && zip -qr ../../pacotes/tdah-windows.zip .)
+          # O artefato perde a permissão de executar.
+          chmod +x artefatos/tdah-app-linux/tdah_app
+          tar -czf pacotes/tdah-linux.tar.gz -C artefatos/tdah-app-linux .
+          ls -l pacotes
+      - name: Publicar Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MENSAGEM: ${{ github.event.head_commit.message }}
+        run: |
+          printf '%s\n' "$MENSAGEM" > notas.md
+          if gh release view "v$VERSAO" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "v$VERSAO" pacotes/* --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "v$VERSAO" pacotes/* --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --title "TDAH $VERSAO" --notes-file notas.md
+          fi
