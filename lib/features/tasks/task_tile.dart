@@ -12,11 +12,29 @@ class TaskTile extends StatelessWidget {
     required this.task,
     required this.onToggle,
     required this.onTap,
+    this.parentTitle,
+    this.subtasksDone = 0,
+    this.subtasksTotal = 0,
+    this.expanded = false,
+    this.onExpand,
   });
 
   final Task task;
   final ValueChanged<bool> onToggle;
   final VoidCallback onTap;
+
+  /// Nome da task "mãe", mostrado quando a subtask aparece solta na lista.
+  final String? parentTitle;
+
+  /// Progresso das subtasks (feitas / total). Total 0 = não tem.
+  final int subtasksDone;
+  final int subtasksTotal;
+
+  /// Se as subtasks estão abertas embaixo da task.
+  final bool expanded;
+
+  /// Abre/fecha as subtasks. Nulo = sem o botão.
+  final VoidCallback? onExpand;
 
   @override
   Widget build(BuildContext context) {
@@ -28,6 +46,14 @@ class TaskTile extends StatelessWidget {
     final pomodoro = PomodoroScope.read(context);
 
     final details = <Widget>[
+      if (parentTitle != null)
+        _Chip(icon: Icons.subdirectory_arrow_right, text: parentTitle!),
+      if (subtasksTotal > 0)
+        _Chip(
+          icon: Icons.checklist,
+          text: '$subtasksDone/$subtasksTotal',
+          color: subtasksDone == subtasksTotal ? scheme.primary : null,
+        ),
       if (due.isNotEmpty)
         _Chip(
           icon: Icons.event,
@@ -69,25 +95,31 @@ class TaskTile extends StatelessWidget {
           TagPills(target: TagTarget.task, itemId: task.id),
         ],
       ),
-      trailing: done
-          ? null
-          : Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (task.priority == TaskPriority.alta)
-                  Icon(
-                    Icons.priority_high,
-                    color: scheme.error,
-                    semanticLabel: 'Prioridade alta',
-                  ),
-                if (pomodoro != null)
-                  IconButton(
-                    tooltip: 'Focar nesta task',
-                    icon: const Icon(Icons.play_circle_outline),
-                    onPressed: () => pomodoro.focusOn(task),
-                  ),
-              ],
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!done) ...[
+            if (task.priority == TaskPriority.alta)
+              Icon(
+                Icons.priority_high,
+                color: scheme.error,
+                semanticLabel: 'Prioridade alta',
+              ),
+            if (pomodoro != null)
+              IconButton(
+                tooltip: 'Focar nesta task',
+                icon: const Icon(Icons.play_circle_outline),
+                onPressed: () => pomodoro.focusOn(task),
+              ),
+          ],
+          if (onExpand != null && subtasksTotal > 0)
+            IconButton(
+              tooltip: expanded ? 'Esconder subtasks' : 'Mostrar subtasks',
+              icon: Icon(expanded ? Icons.expand_less : Icons.expand_more),
+              onPressed: onExpand,
             ),
+        ],
+      ),
     );
   }
 }

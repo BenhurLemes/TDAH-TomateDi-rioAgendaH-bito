@@ -152,6 +152,79 @@ void main() {
     }
   });
 
+  test('subtasks chegam ligadas à task e apagar a mãe leva todas', () async {
+    final mae = await a.tasks.add(title: 'mudança');
+    final sub = await a.tasks.add(title: 'caixas', parentId: mae);
+    await a.tasks.add(title: 'fita', parentId: sub);
+    await roundTrip();
+
+    Future<Map<String, String?>> parents(Device d) async {
+      final all = await d.db.select(d.db.tasks).get();
+      final title = {for (final t in all) t.id: t.title};
+      return {for (final t in all) t.title: title[t.parentId]};
+    }
+
+    expect(await parents(b), {
+      'mudança': null,
+      'caixas': 'mudança',
+      'fita': 'caixas',
+    });
+
+    // Editar a subtask no outro aparelho não solta ela da mãe.
+    b.tick();
+    final inB = (await b.allTasks()).firstWhere((t) => t.title == 'caixas');
+    await b.tasks.save(inB.copyWith(title: 'caixas grandes'));
+    await roundTrip();
+    expect((await parents(a))['caixas grandes'], 'mudança');
+
+    a.tick();
+    expect(await a.tasks.delete(mae), 2);
+    await roundTrip();
+    expect(await b.allTasks(), isEmpty);
+  });
+
+  test('subtask criada enquanto a mãe era apagada vira task normal', () async {
+    final mae = await a.tasks.add(title: 'mãe');
+    await roundTrip();
+    final maeEmB = (await b.allTasks()).single.id;
+    b.tick();
+    await b.tasks.add(title: 'filha', parentId: maeEmB);
+    a.tick(10);
+    await a.tasks.delete(mae);
+    await a.sync.syncNow();
+    await b.sync.syncNow();
+    await a.sync.syncNow();
+
+    for (final d in [a, b]) {
+      final all = await d.allTasks();
+      expect(all.map((t) => t.title), ['filha']);
+      expect(all.single.parentId, isNull);
+    }
+  });
+
+  test('arquivo de versão antiga (sem "parent") não solta a subtask', () async {
+    final mae = await a.tasks.add(title: 'mãe');
+    final sub = await a.tasks.add(title: 'filha', parentId: mae);
+    await roundTrip();
+    // B "vira" uma versão antiga: o JSON dele perde o campo novo.
+    b.tick();
+    final inB = (await b.allTasks()).firstWhere((t) => t.title == 'filha');
+    await b.tasks.save(inB.copyWith(title: 'filha editada'));
+    await b.sync.syncNow();
+    final file = File(
+      '${folder.path}/TDAH-sync/${await b.sync.deviceId()}.json',
+    );
+    final text = await file.readAsString();
+    await file.writeAsString(
+      text.replaceAll(RegExp(r'\n\s*"parent": [^\n]*,'), ''),
+    );
+    expect(await file.readAsString(), isNot(contains('"parent"')));
+    await a.sync.syncNow();
+    final filha = (await a.tasks.getById(sub))!;
+    expect(filha.title, 'filha editada');
+    expect(filha.parentId, mae);
+  });
+
   test('evento repetido e "apagar só este dia" passam para o outro', () async {
     final id = await a.agenda.addEvent(
       title: 'academia',
@@ -285,6 +358,8 @@ void main() {
       'DROP TABLE diary_tags',
       'DROP TABLE diary_entries',
       'DROP INDEX tags_sync_id',
+      'DROP INDEX tasks_parent',
+      'ALTER TABLE tasks DROP COLUMN parent_id',
       'PRAGMA user_version = 2',
     ]) {
       await v3.customStatement(sql);

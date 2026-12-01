@@ -45,8 +45,10 @@ String deriveSyncId(String parent, String salt) {
 /// - [dueAt] é o elo com a agenda: uma task com data aparece no calendário.
 /// - [estimatedPomodoros] / [completedPomodoros] alimentam o pomodoro.
 /// - as tags ficam na tabela [TaskTags], ligando [Tasks] a [Tags].
+/// - [parentId] faz dela uma subtask de outra task (que pode ter as suas).
 @DataClassName('Task')
 @TableIndex(name: 'tasks_sync_id', columns: {#syncId}, unique: true)
+@TableIndex(name: 'tasks_parent', columns: {#parentId})
 class Tasks extends Table {
   IntColumn get id => integer().autoIncrement()();
 
@@ -77,6 +79,12 @@ class Tasks extends Table {
   /// De qual task concluída esta nasceu (ocorrência anterior da rotina).
   /// Usado para desfazer a conclusão sem deixar uma duplicata.
   IntColumn get repeatedFromId => integer().nullable()();
+
+  /// Task "mãe": se não for nulo, esta é uma subtask dela. Uma subtask é
+  /// uma task completa (data, tags, pomodoro, avisos, rotina). Sem chave
+  /// estrangeira de propósito: quem apaga as subtasks junto é o
+  /// [TaskRepository], deixando a marca de apagado de cada uma.
+  IntColumn get parentId => integer().nullable()();
 
   /// Quando foi concluída. Nulo = pendente.
   DateTimeColumn get completedAt => dateTime().nullable()();
@@ -245,7 +253,7 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'tdah_app'));
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -300,6 +308,11 @@ class AppDatabase extends _$AppDatabase {
         );
         await m.createIndex(tagsSyncId);
         await m.createTable(diaryTags);
+      }
+      if (from < 6) {
+        // Subtasks: só uma coluna nova (vazia = task normal). Nada é apagado.
+        await m.addColumn(tasks, tasks.parentId);
+        await m.createIndex(tasksParent);
       }
     },
     beforeOpen: (details) async {

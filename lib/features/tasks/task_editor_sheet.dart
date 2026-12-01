@@ -52,6 +52,21 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
   late int _pomodoros;
   Recurrence? _recurrence;
 
+  /// Campo "Adicionar subtask…".
+  final _subtaskField = TextEditingController();
+
+  /// Task nova: subtasks ficam aqui até salvar.
+  final _newSubtasks = <String>[];
+
+  /// Task existente: subtasks salvas direto no banco.
+  Stream<List<TaskItem>>? _subtasks;
+
+  /// Última subtask apagada aqui (para o "Desfazer" dentro do editor).
+  Task? _deletedSubtask;
+
+  /// Nome da task "mãe", se esta for uma subtask.
+  Future<String?>? _parentTitle;
+
   bool get _isNew => widget.task == null;
 
   @override
@@ -73,12 +88,20 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
     }
     _pomodoros = t?.estimatedPomodoros ?? 0;
     _recurrence = t?.recurrence;
+    if (t != null) {
+      _subtasks = widget.repo.watchSubtasks(t.id);
+      final parentId = t.parentId;
+      if (parentId != null) {
+        _parentTitle = widget.repo.getById(parentId).then((p) => p?.title);
+      }
+    }
   }
 
   @override
   void dispose() {
     _title.dispose();
     _notes.dispose();
+    _subtaskField.dispose();
     super.dispose();
   }
 
@@ -142,8 +165,172 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
         ),
       );
     }
+    if (t == null) {
+      // O que ficou digitado no campo também entra.
+      final typed = _subtaskField.text.trim();
+      for (final sub in [..._newSubtasks, if (typed.isNotEmpty) typed]) {
+        await widget.repo.add(title: sub, parentId: id);
+      }
+    }
     await saveTags(id);
     if (mounted) Navigator.pop(context, EditorResult.saved);
+  }
+
+  Future<void> _addSubtask() async {
+    final title = _subtaskField.text.trim();
+    if (title.isEmpty) return;
+    _subtaskField.clear();
+    final t = widget.task;
+    if (t == null) {
+      setState(() => _newSubtasks.add(title));
+    } else {
+      await widget.repo.add(title: title, parentId: t.id);
+    }
+  }
+
+  Future<void> _openSubtask(Task sub) async {
+    final result = await showTaskEditor(context, widget.repo, task: sub);
+    if (result == EditorResult.deleted && mounted) {
+      setState(() => _deletedSubtask = sub);
+    }
+  }
+
+  Future<void> _deleteSubtask(Task sub) async {
+    await widget.repo.delete(sub.id);
+    if (mounted) setState(() => _deletedSubtask = sub);
+  }
+
+  Future<void> _undoDeleteSubtask() async {
+    final sub = _deletedSubtask;
+    if (sub == null) return;
+    setState(() => _deletedSubtask = null);
+    await widget.repo.restore(sub);
+  }
+
+  Widget _subtasksSection(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+
+    Widget field() => TextField(
+      controller: _subtaskField,
+      textCapitalization: TextCapitalization.sentences,
+      textInputAction: TextInputAction.done,
+      decoration: const InputDecoration(
+        hintText: 'Adicionar subtask…',
+        prefixIcon: Icon(Icons.subdirectory_arrow_right),
+        isDense: true,
+      ),
+      onSubmitted: (_) => _addSubtask(),
+    );
+
+    Widget header(int done, int total) => Row(
+      children: [
+        Text('Subtasks', style: theme.textTheme.labelLarge),
+        const SizedBox(width: 8),
+        if (total > 0) ...[
+          Expanded(
+            child: LinearProgressIndicator(
+              value: done / total,
+              borderRadius: BorderRadius.circular(4),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text('$done/$total', style: TextStyle(color: muted)),
+        ],
+      ],
+    );
+
+    if (_subtasks == null) {
+      // Task nova: lista simples, salva junto com a task.
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          header(0, 0),
+          for (final (i, sub) in _newSubtasks.indexed)
+            ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.check_box_outline_blank),
+              title: Text(sub),
+              trailing: IconButton(
+                tooltip: 'Tirar subtask',
+                icon: const Icon(Icons.close),
+                onPressed: () => setState(() => _newSubtasks.removeAt(i)),
+              ),
+            ),
+          field(),
+        ],
+      );
+    }
+
+    return StreamBuilder<List<TaskItem>>(
+      stream: _subtasks,
+      builder: (context, snap) {
+        final subs = snap.data ?? const <TaskItem>[];
+        final done = subs.where((s) => s.task.completedAt != null).length;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            header(done, subs.length),
+            for (final sub in subs)
+              ListTile(
+                key: ValueKey(sub.task.id),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: Checkbox(
+                  value: sub.task.completedAt != null,
+                  onChanged: (v) =>
+                      widget.repo.setDone(sub.task.id, v ?? false),
+                ),
+                title: Text(
+                  sub.task.title,
+                  style: sub.task.completedAt != null
+                      ? TextStyle(
+                          decoration: TextDecoration.lineThrough,
+                          color: muted,
+                        )
+                      : null,
+                ),
+                subtitle: _subtaskDetails(sub),
+                onTap: () => _openSubtask(sub.task),
+                trailing: IconButton(
+                  tooltip: 'Apagar subtask',
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () => _deleteSubtask(sub.task),
+                ),
+              ),
+            if (_deletedSubtask != null)
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '"${_deletedSubtask!.title}" apagada',
+                      style: TextStyle(color: muted),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: _undoDeleteSubtask,
+                    child: const Text('Desfazer'),
+                  ),
+                ],
+              ),
+            field(),
+          ],
+        );
+      },
+    );
+  }
+
+  /// Linha curta com o que a subtask tem de próprio (data, subtasks dela).
+  Widget? _subtaskDetails(TaskItem sub) {
+    final parts = [
+      if (sub.task.dueAt != null)
+        DateFormat("d 'de' MMM", 'pt_BR').format(sub.task.dueAt!),
+      if (sub.task.recurrence != null) '🔁',
+      if (sub.hasSubtasks) '${sub.subtasksDone}/${sub.subtasksTotal} subtasks',
+    ];
+    return parts.isEmpty ? null : Text(parts.join(' · '));
   }
 
   Future<void> _delete() async {
@@ -171,9 +358,37 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              _isNew ? 'Nova task' : 'Editar task',
+              _isNew
+                  ? 'Nova task'
+                  : widget.task!.parentId != null
+                  ? 'Editar subtask'
+                  : 'Editar task',
               style: Theme.of(context).textTheme.titleLarge,
             ),
+            if (_parentTitle != null)
+              FutureBuilder<String?>(
+                future: _parentTitle,
+                builder: (context, snap) => snap.data == null
+                    ? const SizedBox.shrink()
+                    : Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.subdirectory_arrow_right,
+                              size: 16,
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                'Dentro de "${snap.data}"',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+              ),
             const SizedBox(height: 16),
             TextField(
               controller: _title,
@@ -276,6 +491,8 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
                 ),
               ],
             ),
+            const SizedBox(height: 16),
+            _subtasksSection(context),
             const SizedBox(height: 16),
             Row(
               children: [
