@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/agenda_repository.dart';
 import '../../data/database.dart';
+import '../../data/tag_repository.dart';
+import '../tags/tag_widgets.dart';
 import 'recurrence_picker.dart';
 
 /// Cores para escolher no evento.
@@ -74,7 +76,8 @@ class EventEditorSheet extends StatefulWidget {
   State<EventEditorSheet> createState() => _EventEditorSheetState();
 }
 
-class _EventEditorSheetState extends State<EventEditorSheet> {
+class _EventEditorSheetState extends State<EventEditorSheet>
+    with ItemTagsMixin {
   late final TextEditingController _title;
   late final TextEditingController _notes;
   late DateTime _date;
@@ -85,6 +88,12 @@ class _EventEditorSheetState extends State<EventEditorSheet> {
   Recurrence? _recurrence;
 
   bool get _isNew => widget.event == null;
+
+  @override
+  TagTarget get tagTarget => TagTarget.event;
+
+  @override
+  int? get tagItemId => widget.event?.id;
 
   @override
   void initState() {
@@ -171,8 +180,9 @@ class _EventEditorSheetState extends State<EventEditorSheet> {
     if (title.isEmpty) return;
     final e = widget.event;
     final duration = _allDay ? 24 * 60 : _duration;
+    final int id;
     if (e == null) {
-      await widget.repo.addEvent(
+      id = await widget.repo.addEvent(
         title: title,
         notes: _notes.text,
         startAt: _startAt,
@@ -182,6 +192,7 @@ class _EventEditorSheetState extends State<EventEditorSheet> {
         recurrence: _recurrence,
       );
     } else {
+      id = e.id;
       await widget.repo.saveEvent(
         e.copyWith(
           title: title,
@@ -194,6 +205,7 @@ class _EventEditorSheetState extends State<EventEditorSheet> {
         ),
       );
     }
+    await saveTags(id);
     if (mounted) Navigator.pop(context, const EventSaved());
   }
 
@@ -325,6 +337,8 @@ class _EventEditorSheetState extends State<EventEditorSheet> {
                 ),
               ],
             ),
+            const SizedBox(height: 12),
+            TagSelector(selected: tagIds, onChanged: setTagIds),
             const SizedBox(height: 16),
             Text('Cor', style: theme.textTheme.labelLarge),
             const SizedBox(height: 8),

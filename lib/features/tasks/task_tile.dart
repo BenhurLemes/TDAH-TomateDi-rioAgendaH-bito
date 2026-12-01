@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/database.dart';
+import '../../data/tag_repository.dart';
+import '../tags/tag_widgets.dart';
 import 'due_label.dart';
 
 class TaskTile extends StatelessWidget {
@@ -56,9 +58,15 @@ class TaskTile extends StatelessWidget {
               )
             : null,
       ),
-      subtitle: details.isEmpty
-          ? null
-          : Wrap(spacing: 12, runSpacing: 4, children: details),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (details.isNotEmpty)
+            Wrap(spacing: 12, runSpacing: 4, children: details),
+          TagPills(target: TagTarget.task, itemId: task.id),
+        ],
+      ),
       trailing: task.priority == TaskPriority.alta && !done
           ? Icon(
               Icons.priority_high,
