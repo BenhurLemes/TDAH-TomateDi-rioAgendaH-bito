@@ -5,6 +5,8 @@ import '../../data/database.dart';
 import '../../data/diary_repository.dart';
 import '../../data/tag_repository.dart';
 import '../tags/tag_widgets.dart';
+import '../../ui/app_theme.dart';
+import '../../ui/widgets.dart';
 import 'diary_editor_page.dart';
 
 /// Lista das entradas do diário, as mais recentes primeiro.
@@ -103,6 +105,7 @@ class _DiaryPageState extends State<DiaryPage> {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
+        heroTag: null,
         onPressed: () => _open(),
         icon: const Icon(Icons.edit_outlined),
         label: const Text('Escrever'),
@@ -119,7 +122,7 @@ class _DiaryPageState extends State<DiaryPage> {
           }
           return ListView.builder(
             // Espaço para o botão "Escrever" não cobrir a última entrada.
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 96),
+            padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, 96),
             itemCount: entries.length,
             itemBuilder: (context, i) {
               final entry = entries[i];
@@ -133,12 +136,7 @@ class _DiaryPageState extends State<DiaryPage> {
                   Dismissible(
                     key: ValueKey(entry.id),
                     direction: DismissDirection.endToStart,
-                    background: Container(
-                      color: Theme.of(context).colorScheme.errorContainer,
-                      alignment: Alignment.centerRight,
-                      padding: const EdgeInsets.symmetric(horizontal: 24),
-                      child: const Icon(Icons.delete_outline),
-                    ),
+                    background: const DeleteSwipeBackground(),
                     onDismissed: (_) => _delete(entry),
                     child: DiaryEntryCard(
                       entry: entry,
@@ -165,14 +163,9 @@ class _MonthHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final text = DateFormat('MMMM y', 'pt_BR').format(date);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 12, 4, 4),
-      child: Text(
-        text[0].toUpperCase() + text.substring(1),
-        style: Theme.of(context).textTheme.titleSmall
-            ?.copyWith(color: Theme.of(context).colorScheme.primary),
-      ),
+    return SectionLabel(
+      DateFormat('MMMM y', 'pt_BR').format(date),
+      color: Theme.of(context).colorScheme.primary,
     );
   }
 }
@@ -191,30 +184,48 @@ class DiaryEntryCard extends StatelessWidget {
     final d = entry.writtenAt;
     final body = entry.body.trim();
     return Card(
-      margin: const EdgeInsets.symmetric(vertical: 4),
+      margin: const EdgeInsets.only(bottom: Space.sm),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
         child: Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(Space.md),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SizedBox(
-                width: 44,
+              // Dia num bloco azul, como uma folha de calendário.
+              Container(
+                width: 52,
+                padding: const EdgeInsets.symmetric(vertical: Space.sm),
+                decoration: BoxDecoration(
+                  color: colors.primaryContainer,
+                  borderRadius: BorderRadius.circular(Radii.md),
+                ),
                 child: Column(
                   children: [
-                    Text('${d.day}', style: theme.textTheme.headlineSmall),
                     Text(
-                      DateFormat('EEE', 'pt_BR').format(d).replaceAll('.', ''),
+                      '${d.day}',
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                        color: colors.onPrimaryContainer,
+                        height: 1.1,
+                      ),
+                    ),
+                    Text(
+                      DateFormat(
+                        'EEE',
+                        'pt_BR',
+                      ).format(d).replaceAll('.', '').toUpperCase(),
                       style: theme.textTheme.labelSmall?.copyWith(
-                        color: colors.onSurfaceVariant,
+                        color: colors.onPrimaryContainer.withValues(
+                          alpha: 0.75,
+                        ),
+                        letterSpacing: 0.8,
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: Space.md + 2),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -225,7 +236,7 @@ class DiaryEntryCard extends StatelessWidget {
                         color: colors.onSurfaceVariant,
                       ),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: Space.xs),
                     Text(
                       body.isEmpty ? '(em branco)' : body,
                       maxLines: 4,
@@ -260,27 +271,12 @@ class _EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = Theme.of(context).colorScheme.onSurfaceVariant;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              searching ? Icons.search_off : Icons.menu_book_outlined,
-              size: 48,
-              color: color,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              searching ? 'Nada encontrado.' : 'Seu diário está vazio.\nToque em "Escrever" para desabafar.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: color),
-            ),
-          ],
-        ),
-      ),
-    );
+    return searching
+        ? const EmptyState(icon: Icons.search_off, title: 'Nada encontrado.')
+        : const EmptyState(
+            icon: Icons.menu_book_outlined,
+            title: 'Seu diário está vazio.',
+            message: 'Toque em "Escrever" para desabafar.',
+          );
   }
 }

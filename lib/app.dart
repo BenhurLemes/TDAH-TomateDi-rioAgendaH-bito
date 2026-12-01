@@ -9,6 +9,7 @@ import 'features/pomodoro/pomodoro_controller.dart';
 import 'features/pomodoro/pomodoro_scope.dart';
 import 'features/sync/sync_controller.dart';
 import 'features/tags/tag_scope.dart';
+import 'ui/app_theme.dart';
 
 class TdahApp extends StatelessWidget {
   const TdahApp({
@@ -41,12 +42,8 @@ class TdahApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    ThemeData theme(Brightness b) => ThemeData(
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xFF56708A), // azul acinzentado (ardósia)
-        brightness: b,
-      ),
-    );
+    // Sempre escuro: azul entre o azul e o preto, sem branco puro.
+    final theme = buildAppTheme();
 
     return PomodoroScope(
       controller: pomodoro,
@@ -55,8 +52,9 @@ class TdahApp extends StatelessWidget {
         child: MaterialApp(
           title: 'TDAH',
           debugShowCheckedModeBanner: false,
-          theme: theme(Brightness.light),
-          darkTheme: theme(Brightness.dark),
+          theme: theme,
+          darkTheme: theme,
+          themeMode: ThemeMode.dark,
           locale: const Locale('pt', 'BR'),
           supportedLocales: const [Locale('pt', 'BR')],
           localizationsDelegates: GlobalMaterialLocalizations.delegates,

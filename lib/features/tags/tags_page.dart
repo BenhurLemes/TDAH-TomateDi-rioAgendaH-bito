@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/tag_repository.dart';
+import '../../ui/app_theme.dart';
+import '../../ui/widgets.dart';
 import 'tag_widgets.dart';
 
 /// Criador de tags: lista, cria, renomeia, troca a cor e apaga.
@@ -41,6 +43,7 @@ class TagsPage extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Tags')),
       floatingActionButton: FloatingActionButton.extended(
+        heroTag: null,
         onPressed: () => showTagDialog(context, repo),
         icon: const Icon(Icons.add),
         label: const Text('Nova tag'),
@@ -54,22 +57,37 @@ class TagsPage extends StatelessWidget {
           final items = snap.data!;
           if (items.isEmpty) return const _EmptyState();
           return ListView.builder(
-            padding: const EdgeInsets.only(bottom: 96),
+            padding: const EdgeInsets.fromLTRB(
+              Space.lg,
+              Space.sm,
+              Space.lg,
+              96,
+            ),
             itemCount: items.length,
             itemBuilder: (context, i) {
               final u = items[i];
-              return ListTile(
-                leading: CircleAvatar(
-                  radius: 12,
-                  backgroundColor: Color(u.tag.color),
-                ),
-                title: Text(u.tag.name),
-                subtitle: Text(_usageText(u.count)),
-                onTap: () => showTagDialog(context, repo, tag: u.tag),
-                trailing: IconButton(
-                  tooltip: 'Apagar tag',
-                  icon: const Icon(Icons.delete_outline),
-                  onPressed: () => _delete(context, u),
+              final color = Color(u.tag.color);
+              return Card(
+                margin: const EdgeInsets.only(bottom: Space.sm),
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  leading: Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: 0.22),
+                      borderRadius: BorderRadius.circular(Radii.md),
+                    ),
+                    child: Icon(Icons.sell_outlined, size: 18, color: color),
+                  ),
+                  title: Text(u.tag.name),
+                  subtitle: Text(_usageText(u.count)),
+                  onTap: () => showTagDialog(context, repo, tag: u.tag),
+                  trailing: IconButton(
+                    tooltip: 'Apagar tag',
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: () => _delete(context, u),
+                  ),
                 ),
               );
             },
@@ -91,24 +109,12 @@ class _EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = Theme.of(context).colorScheme.onSurfaceVariant;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.sell_outlined, size: 48, color: color),
-            const SizedBox(height: 12),
-            Text(
-              'Nenhuma tag ainda.\nCrie tags como "trabalho", "saúde" ou '
-              '"casa" para marcar tasks, eventos e o diário.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: color),
-            ),
-          ],
-        ),
-      ),
+    return const EmptyState(
+      icon: Icons.sell_outlined,
+      title: 'Nenhuma tag ainda.',
+      message:
+          'Crie tags como "trabalho", "saúde" ou "casa" para marcar tasks, '
+          'eventos e o diário.',
     );
   }
 }

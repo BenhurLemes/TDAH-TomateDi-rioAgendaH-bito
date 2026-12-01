@@ -9,6 +9,8 @@ import '../notifications/notification_controller.dart';
 import '../notifications/notifications_page.dart';
 import '../tags/tag_scope.dart';
 import '../tags/tags_page.dart';
+import '../../ui/app_theme.dart';
+import '../../ui/widgets.dart';
 import 'sync_controller.dart';
 
 /// Ajustes: tags, avisos e sincronização por pasta (Syncthing).
@@ -49,10 +51,12 @@ class _Body extends StatelessWidget {
 
     final tags = TagScope.maybeOf(context);
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.xl),
       children: [
+        if (tags != null || notifications != null) const SectionLabel('Geral'),
         if (tags != null) ...[
           Card(
+            margin: EdgeInsets.zero,
             child: ListTile(
               leading: const Icon(Icons.sell_outlined),
               title: const Text('Tags'),
@@ -67,6 +71,7 @@ class _Body extends StatelessWidget {
         ],
         if (notifications case final n?) ...[
           Card(
+            margin: EdgeInsets.zero,
             child: ListTile(
               leading: const Icon(Icons.notifications_outlined),
               title: const Text('Avisos'),
@@ -82,19 +87,21 @@ class _Body extends StatelessWidget {
             ),
           ),
         ],
-        if (tags != null || notifications != null) const SizedBox(height: 24),
-        Text('Sincronização', style: theme.textTheme.titleLarge),
-        const SizedBox(height: 8),
-        const Text(
+        const SectionLabel('Sincronização'),
+        Text(
           'Para ver as mesmas tasks, eventos, diário e tags no celular e no '
           'computador, '
           'use o Syncthing para manter uma pasta igual nos aparelhos e '
           'escolha essa pasta aqui, em cada um deles.',
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: Space.md),
         Card(
+          margin: EdgeInsets.zero,
           child: Padding(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(Space.lg),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -163,7 +170,7 @@ class _Body extends StatelessWidget {
           ),
           if (result != null) ...[
             const SizedBox(height: 8),
-            Text('Outros aparelhos', style: theme.textTheme.titleMedium),
+            const SectionLabel('Outros aparelhos'),
             if (result.devices.isEmpty)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 8),
