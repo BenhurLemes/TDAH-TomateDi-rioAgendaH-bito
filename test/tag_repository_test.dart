@@ -140,6 +140,8 @@ void main() {
           '(id) ON DELETE CASCADE, PRIMARY KEY (event_id, tag_id))',
       "INSERT INTO tags (name, color) VALUES ('Antiga', 4282549465)",
       'INSERT INTO task_tags (task_id, tag_id) VALUES ($taskId, 1)',
+      'DROP INDEX tasks_parent',
+      'ALTER TABLE tasks DROP COLUMN parent_id',
       'PRAGMA user_version = 4',
     ]) {
       await old.customStatement(sql);

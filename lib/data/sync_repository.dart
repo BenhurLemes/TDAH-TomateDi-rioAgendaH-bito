@@ -305,14 +305,37 @@ class SyncRepository {
           _db.tasks,
         )..where((t) => t.syncId.equals(parent))).getSingleOrNull())?.id;
       }
-      await (_db.update(_db.tasks)
-            ..where((t) => t.syncId.equals(r['syncId'] as String)))
-          .write(TasksCompanion(repeatedFromId: Value(parentId)));
+      // Subtask: liga à task "mãe". Arquivo de versão antiga do app não tem
+      // o campo; aí fica a ligação que já existe aqui.
+      final hasMother = r.containsKey('parent');
+      final mother = r['parent'] as String?;
+      int? motherId;
+      if (mother != null) {
+        motherId = (await (_db.select(
+          _db.tasks,
+        )..where((t) => t.syncId.equals(mother))).getSingleOrNull())?.id;
+      }
+      await (_db.update(
+        _db.tasks,
+      )..where((t) => t.syncId.equals(r['syncId'] as String))).write(
+        TasksCompanion(
+          repeatedFromId: Value(parentId),
+          parentId: hasMother ? Value(motherId) : const Value.absent(),
+        ),
+      );
       final id = (await (_db.select(
         _db.tasks,
       )..where((t) => t.syncId.equals(r['syncId'] as String))).getSingle()).id;
       await link(TagTarget.task, id, r);
     }
+
+    // Subtask cuja mãe foi apagada em outro aparelho (enquanto ela era
+    // criada aqui) vira uma task normal em vez de sumir.
+    await _db.customUpdate(
+      'UPDATE tasks SET parent_id = NULL WHERE parent_id IS NOT NULL '
+      'AND parent_id NOT IN (SELECT id FROM tasks)',
+      updates: {_db.tasks},
+    );
 
     // Eventos
     for (final remote in bestEvents.values) {
@@ -452,6 +475,7 @@ class SyncRepository {
             _taskJson(
               t,
               t.repeatedFromId == null ? null : syncIdOf[t.repeatedFromId],
+              t.parentId == null ? null : syncIdOf[t.parentId],
               taskTags[t.id] ?? const [],
             ),
           ),
@@ -530,6 +554,7 @@ class SyncRepository {
   static Map<String, dynamic> _taskJson(
     Task t,
     String? repeatedFrom,
+    String? parent,
     List<String> tags,
   ) => {
     'syncId': t.syncId,
@@ -542,6 +567,7 @@ class SyncRepository {
     'completedPomodoros': t.completedPomodoros,
     'recurrence': t.recurrence?.encode(),
     'repeatedFrom': repeatedFrom,
+    'parent': parent,
     'tags': [...tags]..sort(),
     'completedAt': _ms(t.completedAt),
     'createdAt': _ms(t.createdAt),

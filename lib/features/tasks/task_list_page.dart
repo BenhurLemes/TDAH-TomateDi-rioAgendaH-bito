@@ -84,7 +84,9 @@ class _TaskListView extends StatefulWidget {
 
 class _TaskListViewState extends State<_TaskListView>
     with AutomaticKeepAliveClientMixin {
-  late final Stream<List<Task>> _stream = widget.repo.watch(widget.filter);
+  late final Stream<List<TaskItem>> _stream = widget.repo.watchItems(
+    widget.filter,
+  );
 
   @override
   bool get wantKeepAlive => true;
@@ -108,8 +110,8 @@ class _TaskListViewState extends State<_TaskListView>
   }
 
   Future<void> _delete(Task task) async {
-    await widget.repo.delete(task.id);
-    _showUndo('Task apagada', () => widget.repo.restore(task));
+    final subtasks = await widget.repo.delete(task.id);
+    _showUndo(deletedMessage(subtasks), () => widget.repo.restore(task));
   }
 
   Future<void> _edit(Task task) async {
@@ -122,38 +124,124 @@ class _TaskListViewState extends State<_TaskListView>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    return StreamBuilder<List<Task>>(
+    return StreamBuilder<List<TaskItem>>(
       stream: _stream,
       builder: (context, snap) {
         if (!snap.hasData) {
           return const Center(child: CircularProgressIndicator());
         }
-        final tasks = snap.data!;
-        if (tasks.isEmpty) return _EmptyState(filter: widget.filter);
+        final items = snap.data!;
+        if (items.isEmpty) return _EmptyState(filter: widget.filter);
         return ListView.builder(
           padding: const EdgeInsets.only(bottom: 8),
-          itemCount: tasks.length,
-          itemBuilder: (context, i) {
-            final task = tasks[i];
-            return Dismissible(
-              key: ValueKey(task.id),
-              direction: DismissDirection.endToStart,
-              background: Container(
-                color: Theme.of(context).colorScheme.errorContainer,
-                alignment: Alignment.centerRight,
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: const Icon(Icons.delete_outline),
-              ),
-              onDismissed: (_) => _delete(task),
-              child: TaskTile(
-                task: task,
-                onToggle: (done) => _toggle(task, done),
-                onTap: () => _edit(task),
-              ),
-            );
-          },
+          itemCount: items.length,
+          itemBuilder: (context, i) => _TaskBranch(
+            key: ValueKey(items[i].task.id),
+            repo: widget.repo,
+            item: items[i],
+            depth: 0,
+            onToggle: _toggle,
+            onDelete: _delete,
+            onEdit: _edit,
+          ),
         );
       },
+    );
+  }
+}
+
+/// Texto do "Desfazer" depois de apagar uma task com [subtasks] subtasks.
+String deletedMessage(int subtasks) => switch (subtasks) {
+  0 => 'Task apagada',
+  1 => 'Task e 1 subtask apagadas',
+  _ => 'Task e $subtasks subtasks apagadas',
+};
+
+/// Uma task da lista e, se aberta, as subtasks dela embaixo (com recuo).
+class _TaskBranch extends StatefulWidget {
+  const _TaskBranch({
+    super.key,
+    required this.repo,
+    required this.item,
+    required this.depth,
+    required this.onToggle,
+    required this.onDelete,
+    required this.onEdit,
+  });
+
+  final TaskRepository repo;
+  final TaskItem item;
+  final int depth;
+  final Future<void> Function(Task task, bool done) onToggle;
+  final Future<void> Function(Task task) onDelete;
+  final Future<void> Function(Task task) onEdit;
+
+  @override
+  State<_TaskBranch> createState() => _TaskBranchState();
+}
+
+class _TaskBranchState extends State<_TaskBranch> {
+  bool _expanded = false;
+  Stream<List<TaskItem>>? _subtasks;
+
+  void _toggleExpanded() => setState(() {
+    _expanded = !_expanded;
+    _subtasks ??= widget.repo.watchSubtasks(widget.item.task.id);
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.item;
+    final task = item.task;
+    final tile = Dismissible(
+      key: ValueKey(task.id),
+      direction: DismissDirection.endToStart,
+      background: Container(
+        color: Theme.of(context).colorScheme.errorContainer,
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        child: const Icon(Icons.delete_outline),
+      ),
+      onDismissed: (_) => widget.onDelete(task),
+      child: Padding(
+        padding: EdgeInsets.only(left: 24.0 * widget.depth),
+        child: TaskTile(
+          task: task,
+          // Dentro da mãe não precisa repetir o nome dela.
+          parentTitle: widget.depth == 0 ? item.parentTitle : null,
+          subtasksDone: item.subtasksDone,
+          subtasksTotal: item.subtasksTotal,
+          expanded: _expanded,
+          onExpand: _toggleExpanded,
+          onToggle: (done) => widget.onToggle(task, done),
+          onTap: () => widget.onEdit(task),
+        ),
+      ),
+    );
+    if (!_expanded || !item.hasSubtasks) return tile;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        tile,
+        StreamBuilder<List<TaskItem>>(
+          stream: _subtasks,
+          builder: (context, snap) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final sub in snap.data ?? const <TaskItem>[])
+                _TaskBranch(
+                  key: ValueKey(sub.task.id),
+                  repo: widget.repo,
+                  item: sub,
+                  depth: widget.depth + 1,
+                  onToggle: widget.onToggle,
+                  onDelete: widget.onDelete,
+                  onEdit: widget.onEdit,
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

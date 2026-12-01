@@ -91,6 +91,8 @@ void main() {
     final v4 = AppDatabase(NativeDatabase(file));
     await v4.into(v4.tasks).insert(TasksCompanion.insert(title: 'antiga'));
     await v4.customStatement('DROP TABLE diary_entries');
+    await v4.customStatement('DROP INDEX tasks_parent');
+    await v4.customStatement('ALTER TABLE tasks DROP COLUMN parent_id');
     await v4.customStatement('PRAGMA user_version = 3');
     await v4.close();
 
