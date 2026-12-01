@@ -61,6 +61,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          # Guarda o que o Gradle baixa (Maven Central às vezes recusa com
+          # "429 Too Many Requests" quando muitos runs pedem ao mesmo tempo).
+          cache: gradle
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -77,14 +80,19 @@ jobs:
         with:
           path: .dart_tool/hooks_runner/shared/sqlite3
           key: sqlite3-${{ matrix.target }}-${{ hashFiles('pubspec.lock') }}
-      # O download às vezes falha no GitHub (ex.: "618 jwt:expired"); tenta até 3 vezes.
+      # Downloads às vezes falham (ex.: "618 jwt:expired" no GitHub, "429 Too
+      # Many Requests" no Maven Central). Tenta até 4 vezes, esperando cada vez
+      # mais, para dar tempo do limite de pedidos passar.
       - name: Build
         shell: bash
         run: |
-          for tentativa in 1 2 3; do
+          espera=60
+          for tentativa in 1 2 3 4; do
             ${{ matrix.cmd }} && exit 0
-            echo "Build falhou (tentativa $tentativa). Tentando de novo em 30 s..."
-            sleep 30
+            [ "$tentativa" = 4 ] && break
+            echo "Build falhou (tentativa $tentativa). Tentando de novo em $espera s..."
+            sleep $espera
+            espera=$((espera * 2))
           done
           exit 1
       - uses: actions/upload-artifact@v4
