@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tdah_app/app.dart';
 import 'package:tdah_app/data/agenda_repository.dart';
 import 'package:tdah_app/data/database.dart';
+import 'package:tdah_app/data/diary_repository.dart';
 import 'package:tdah_app/data/sync_repository.dart';
 import 'package:tdah_app/data/task_repository.dart';
 import 'package:tdah_app/features/sync/sync_controller.dart';
@@ -32,6 +33,7 @@ void main() {
     await tester.pumpWidget(
       TdahApp(
         agenda: AgendaRepository(db, tasks),
+        diary: DiaryRepository(db),
         sync: SyncController(SyncRepository(db, deviceName: 'teste')),
       ),
     );

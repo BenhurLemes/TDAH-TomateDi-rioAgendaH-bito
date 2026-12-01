@@ -24,7 +24,7 @@ class SyncResult {
     required this.warnings,
   });
 
-  /// Quantos itens (tasks, eventos ou itens apagados) vieram de outros
+  /// Quantos itens (tasks, eventos, entradas do diário ou itens apagados) vieram de outros
   /// aparelhos e mudaram algo aqui.
   final int received;
   final List<SyncDevice> devices;
@@ -41,7 +41,7 @@ class SyncException implements Exception {
   String toString() => message;
 }
 
-/// Sincroniza tasks e eventos por uma pasta comum (ex.: Syncthing).
+/// Sincroniza tasks, eventos e o diário por uma pasta comum (ex.: Syncthing).
 ///
 /// Como funciona:
 /// - cada aparelho grava só o seu arquivo `TDAH-sync/<aparelho>.json`, com
@@ -95,6 +95,7 @@ class SyncRepository {
       _db.tasks,
       _db.events,
       _db.eventExceptions,
+      _db.diaryEntries,
       _db.syncTombstones,
     ]),
   );
@@ -144,6 +145,7 @@ class SyncRepository {
             _eventCompanion(e);
             (e['skipped'] as List).cast<int>().toList();
           }
+          snap.diary.forEach(_diaryCompanion);
           remotes.add(snap);
           devices.add(
             SyncDevice(
@@ -195,6 +197,7 @@ class SyncRepository {
     // Melhor versão vinda de fora para cada item.
     final bestTasks = <String, _Version>{};
     final bestEvents = <String, _Version>{};
+    final bestDiary = <String, _Version>{};
     for (final snap in remotes) {
       for (final r in snap.tasks) {
         _keepBest(bestTasks, _Version.row(r));
@@ -202,8 +205,15 @@ class SyncRepository {
       for (final r in snap.events) {
         _keepBest(bestEvents, _Version.row(r));
       }
+      for (final r in snap.diary) {
+        _keepBest(bestDiary, _Version.row(r));
+      }
       for (final t in snap.tombstones) {
-        final target = t.kind == 'event' ? bestEvents : bestTasks;
+        final target = switch (t.kind) {
+          'event' => bestEvents,
+          'diary' => bestDiary,
+          _ => bestTasks,
+        };
         _keepBest(target, _Version.deleted(t.syncId, t.deletedAt));
       }
     }
@@ -294,6 +304,32 @@ class SyncRepository {
             );
       }
     }
+
+    // Diário
+    for (final remote in bestDiary.values) {
+      final row = local.diary[remote.syncId];
+      final tomb = local.tombstones[remote.syncId];
+      if (!_remoteWins(remote, row, tomb)) continue;
+      changed++;
+      if (remote.deleted) {
+        if (row != null) {
+          await (_db.delete(
+            _db.diaryEntries,
+          )..where((d) => d.syncId.equals(remote.syncId))).go();
+        }
+        await _db.markDeleted(remote.syncId, 'diary', remote.stamp);
+        continue;
+      }
+      await _deleteTomb(remote.syncId);
+      final companion = _diaryCompanion(remote.record!);
+      if (row == null) {
+        await _db.into(_db.diaryEntries).insert(companion);
+      } else {
+        await (_db.update(
+          _db.diaryEntries,
+        )..where((d) => d.syncId.equals(remote.syncId))).write(companion);
+      }
+    }
     return changed;
   });
 
@@ -318,6 +354,7 @@ class SyncRepository {
     final tasks = await _db.select(_db.tasks).get();
     final events = await _db.select(_db.events).get();
     final exceptions = await _db.select(_db.eventExceptions).get();
+    final diary = await _db.select(_db.diaryEntries).get();
     final tombs = await _db.select(_db.syncTombstones).get();
 
     final syncIdOf = {for (final t in tasks) t.id: t.syncId};
@@ -339,6 +376,7 @@ class SyncRepository {
         for (final e in events)
           e.syncId: _Version.row(_eventJson(e, skipped[e.id] ?? const [])),
       },
+      diary: {for (final d in diary) d.syncId: _Version.row(_diaryJson(d))},
       tombstones: {
         for (final t in tombs)
           t.syncId: _Version.deleted(t.syncId, t.deletedAt),
@@ -354,6 +392,8 @@ class SyncRepository {
       ..sort((a, b) => sortedBy(a).compareTo(sortedBy(b)));
     final events = [for (final v in local.events.values) v.record!]
       ..sort((a, b) => sortedBy(a).compareTo(sortedBy(b)));
+    final diary = [for (final v in local.diary.values) v.record!]
+      ..sort((a, b) => sortedBy(a).compareTo(sortedBy(b)));
     final tombs = local.tombstones.values.toList()
       ..sort((a, b) => a.syncId.compareTo(b.syncId));
 
@@ -362,6 +402,7 @@ class SyncRepository {
       'aparelho': {'id': myId, 'nome': _deviceName},
       'tasks': tasks,
       'eventos': events,
+      'diario': diary,
       'apagados': [
         for (final t in tombs)
           {
@@ -460,6 +501,23 @@ class SyncRepository {
     );
   }
 
+  static Map<String, dynamic> _diaryJson(DiaryEntry d) => {
+    'syncId': d.syncId,
+    'body': d.body,
+    'writtenAt': _ms(d.writtenAt),
+    'createdAt': _ms(d.createdAt),
+    'updatedAt': _ms(d.updatedAt),
+  };
+
+  static DiaryEntriesCompanion _diaryCompanion(Map<String, dynamic> r) =>
+      DiaryEntriesCompanion(
+        syncId: Value(r['syncId'] as String),
+        body: Value(r['body'] as String),
+        writtenAt: Value(_date(r['writtenAt'])!),
+        createdAt: Value(_date(r['createdAt'])!),
+        updatedAt: Value(_date(r['updatedAt'])!),
+      );
+
   static String _defaultDeviceName() {
     final os = switch (Platform.operatingSystem) {
       'android' => 'Android',
@@ -511,12 +569,14 @@ class _Local {
   _Local({
     required this.tasks,
     required this.events,
+    required this.diary,
     required this.tombstones,
     required this.tombstoneKinds,
   });
 
   final Map<String, _Version> tasks;
   final Map<String, _Version> events;
+  final Map<String, _Version> diary;
   final Map<String, _Version> tombstones;
   final Map<String, String> tombstoneKinds;
 }
@@ -536,6 +596,7 @@ class _Snapshot {
     required this.deviceName,
     required this.tasks,
     required this.events,
+    required this.diary,
     required this.tombstones,
   });
 
@@ -549,6 +610,7 @@ class _Snapshot {
       deviceName: device['nome'] as String,
       tasks: list('tasks'),
       events: list('eventos'),
+      diary: list('diario'),
       tombstones: [
         for (final t in list('apagados'))
           _Tomb(
@@ -565,5 +627,6 @@ class _Snapshot {
   final String deviceName;
   final List<Map<String, dynamic>> tasks;
   final List<Map<String, dynamic>> events;
+  final List<Map<String, dynamic>> diary;
   final List<_Tomb> tombstones;
 }

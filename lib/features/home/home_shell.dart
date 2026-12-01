@@ -1,17 +1,26 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/agenda_repository.dart';
+import '../../data/diary_repository.dart';
 import '../agenda/agenda_page.dart';
+import '../diary/diary_page.dart';
 import '../sync/sync_controller.dart';
 import '../sync/sync_page.dart';
 import '../tasks/task_list_page.dart';
 
-/// Navegação principal: Tasks, Agenda e Ajustes. Barra embaixo no celular, trilho
+/// Navegação principal: Tasks, Agenda, Diário e Ajustes. Barra embaixo no
+/// celular, trilho
 /// lateral em telas largas (Windows/Linux).
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key, required this.agenda, required this.sync});
+  const HomeShell({
+    super.key,
+    required this.agenda,
+    required this.diary,
+    required this.sync,
+  });
 
   final AgendaRepository agenda;
+  final DiaryRepository diary;
   final SyncController sync;
 
   @override
@@ -24,6 +33,7 @@ class _HomeShellState extends State<HomeShell> {
   static const _destinations = [
     (Icons.check_circle_outline, Icons.check_circle, 'Tasks'),
     (Icons.calendar_month_outlined, Icons.calendar_month, 'Agenda'),
+    (Icons.menu_book_outlined, Icons.menu_book, 'Diário'),
     (Icons.settings_outlined, Icons.settings, 'Ajustes'),
   ];
 
@@ -34,6 +44,7 @@ class _HomeShellState extends State<HomeShell> {
       children: [
         TaskListPage(repo: widget.agenda.tasks),
         AgendaPage(repo: widget.agenda),
+        DiaryPage(repo: widget.diary),
         SyncPage(controller: widget.sync),
       ],
     );

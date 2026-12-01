@@ -159,14 +159,34 @@ class EventTags extends Table {
   Set<Column> get primaryKey => {eventId, tagId};
 }
 
-/// Marca de apagado: lembra que um item (task ou evento) foi apagado, para
+/// Entrada do diário: um "bloco de notas" com data, para desabafos e rotina.
+@DataClassName('DiaryEntry')
+@TableIndex(name: 'diary_sync_id', columns: {#syncId}, unique: true)
+class DiaryEntries extends Table {
+  IntColumn get id => integer().autoIncrement()();
+
+  /// Código do item na sincronização (igual em todos os aparelhos).
+  TextColumn get syncId => text().clientDefault(newSyncId)();
+
+  /// Texto livre. Pode ficar vazio enquanto está sendo escrito.
+  TextColumn get body => text().withDefault(const Constant(''))();
+
+  /// Dia (e hora) a que a entrada se refere. Começa como o momento em que
+  /// foi criada, mas dá para mudar (escrever hoje sobre ontem).
+  DateTimeColumn get writtenAt => dateTime()();
+
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+}
+
+/// Marca de apagado: lembra que um item (task, evento ou entrada do diário) foi apagado, para
 /// que a sincronização apague também nos outros aparelhos em vez de trazer
 /// o item de volta.
 @DataClassName('Tombstone')
 class SyncTombstones extends Table {
   TextColumn get syncId => text()();
 
-  /// `task` ou `event`.
+  /// `task`, `event` ou `diary`.
   TextColumn get kind => text()();
   DateTimeColumn get deletedAt => dateTime()();
 
@@ -194,6 +214,7 @@ class Settings extends Table {
     EventTags,
     SyncTombstones,
     Settings,
+    DiaryEntries,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -201,7 +222,7 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'tdah_app'));
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -232,6 +253,11 @@ class AppDatabase extends _$AppDatabase {
         await m.createIndex(eventsSyncId);
         await m.createTable(syncTombstones);
         await m.createTable(settings);
+      }
+      if (from < 4) {
+        // Diário. Só adiciona, nada é apagado.
+        await m.createTable(diaryEntries);
+        await m.createIndex(diarySyncId);
       }
     },
     beforeOpen: (details) async {

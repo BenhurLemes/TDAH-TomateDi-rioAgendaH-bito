@@ -5,6 +5,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tdah_app/data/agenda_repository.dart';
 import 'package:tdah_app/data/database.dart';
+import 'package:tdah_app/data/diary_repository.dart';
 import 'package:tdah_app/data/sync_repository.dart';
 import 'package:tdah_app/data/task_repository.dart';
 
@@ -14,6 +15,7 @@ class Device {
     : db = AppDatabase(NativeDatabase.memory()) {
     tasks = TaskRepository(db, clock: () => now);
     agenda = AgendaRepository(db, tasks, clock: () => now);
+    diary = DiaryRepository(db, clock: () => now);
     sync = SyncRepository(db, clock: () => now, deviceName: name);
     _folder = folder.path;
   }
@@ -21,6 +23,7 @@ class Device {
   final AppDatabase db;
   late final TaskRepository tasks;
   late final AgendaRepository agenda;
+  late final DiaryRepository diary;
   late final SyncRepository sync;
   late final String _folder;
   DateTime now = DateTime(2026, 12, 1, 10);
@@ -29,6 +32,8 @@ class Device {
 
   /// Avança o relógio (o banco guarda segundos).
   void tick([int seconds = 5]) => now = now.add(Duration(seconds: seconds));
+
+  Future<List<DiaryEntry>> allDiary() => db.select(db.diaryEntries).get();
 
   Future<List<Task>> allTasks() =>
       (db.select(db.tasks)..orderBy([(t) => OrderingTerm.asc(t.dueAt)])).get();
@@ -176,6 +181,25 @@ void main() {
     expect(await days(a), [1, 2, 3]);
   });
 
+  test('diário: criar, editar e apagar passam para o outro', () async {
+    final id = await a.diary.add(body: 'dia difícil');
+    await roundTrip();
+    expect((await b.allDiary()).map((d) => d.body), ['dia difícil']);
+
+    b.tick();
+    final inB = (await b.allDiary()).single;
+    await b.diary.update(inB.id, body: 'dia difícil, mas passou');
+    await b.sync.syncNow();
+    await a.sync.syncNow();
+    expect((await a.diary.getById(id))!.body, 'dia difícil, mas passou');
+
+    a.tick();
+    await a.diary.delete(id);
+    await roundTrip();
+    expect(await a.allDiary(), isEmpty);
+    expect(await b.allDiary(), isEmpty);
+  });
+
   test('arquivo ilegível vira aviso, sem quebrar', () async {
     await a.tasks.add(title: 'ok');
     await a.sync.syncNow();
@@ -206,6 +230,7 @@ void main() {
       'ALTER TABLE events DROP COLUMN sync_id',
       'DROP TABLE sync_tombstones',
       'DROP TABLE settings',
+      'DROP TABLE diary_entries',
       'PRAGMA user_version = 2',
     ]) {
       await v3.customStatement(sql);
