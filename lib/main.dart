@@ -15,6 +15,8 @@ import 'data/task_repository.dart';
 import 'features/notifications/notification_controller.dart';
 import 'features/notifications/system_notifier.dart';
 import 'features/pomodoro/pomodoro_controller.dart';
+import 'features/tray/autostart.dart';
+import 'features/tray/desktop_tray.dart';
 import 'features/sync/sync_controller.dart';
 
 Future<void> main() async {
@@ -27,10 +29,29 @@ Future<void> main() async {
   final pomodoro = PomodoroController(PomodoroRepository(db, tasks));
   await pomodoro.load();
   final agenda = AgendaRepository(db, tasks);
+  // Linux: ícone na bandeja para o app seguir rodando (e avisando) com a
+  // janela fechada.
+  late final SystemNotifier notifier;
+  final tray = DesktopTray(
+    onFirstHide: () => notifier.showNow(
+      PlannedReminder(
+        id: 4,
+        at: DateTime.now(),
+        title: 'O TDAH continua na bandeja',
+        body:
+            'Os avisos seguem chegando. Para fechar de vez, use "Sair" no '
+            'ícone perto do relógio.',
+        channel: ReminderChannel.lembretes,
+      ),
+    ),
+  )..start();
+  notifier = SystemNotifier(onOpen: tray.show);
   final notifications = NotificationController(
     ReminderRepository(db, agenda),
-    SystemNotifier(),
+    notifier,
     pomodoro: pomodoro,
+    autostart: DesktopTray.supported ? Autostart() : null,
+    trayActive: tray.active,
   );
   runApp(
     TdahApp(

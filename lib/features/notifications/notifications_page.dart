@@ -49,6 +49,18 @@ class _Body extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       children: [
         _StatusCard(controller: c),
+        if (c.autostart?.available ?? false)
+          SwitchListTile(
+            secondary: const Icon(Icons.power_settings_new),
+            title: const Text('Abrir junto com o computador'),
+            subtitle: Text(
+              c.trayActive
+                  ? 'Começa escondido, só com o ícone na bandeja'
+                  : 'Começa com a janela aberta',
+            ),
+            value: c.autostartEnabled,
+            onChanged: c.setAutostart,
+          ),
         const SizedBox(height: 16),
         Text('O que avisar', style: theme.textTheme.titleMedium),
         SwitchListTile(
@@ -153,7 +165,7 @@ class _StatusCard extends StatelessWidget {
       NotifierStatus.ok => (
         Icons.notifications_active_outlined,
         'Avisos ligados',
-        _platformNote(c.worksWhenClosed),
+        _platformNote(c.worksWhenClosed, c.trayActive),
       ),
       NotifierStatus.semHorarioExato => (
         Icons.notifications_paused_outlined,
@@ -213,12 +225,20 @@ class _StatusCard extends StatelessWidget {
     );
   }
 
-  static String _platformNote(bool worksWhenClosed) => worksWhenClosed
-      ? 'Os avisos chegam mesmo com o app fechado. Eles são preparados '
-            'para as próximas 2 semanas toda vez que o app abre; mudanças '
-            'feitas em outro aparelho só entram aqui depois que o app abrir '
-            'e sincronizar.'
-      : 'Neste sistema os avisos só aparecem enquanto o app está aberto '
-            '(pode ficar minimizado). Dica: coloque o app para abrir junto '
-            'com o computador.';
+  static String _platformNote(bool worksWhenClosed, bool tray) {
+    if (worksWhenClosed) {
+      return 'Os avisos chegam mesmo com o app fechado. Eles são preparados '
+          'para as próximas 2 semanas toda vez que o app abre; mudanças '
+          'feitas em outro aparelho só entram aqui depois que o app abrir '
+          'e sincronizar.';
+    }
+    if (tray) {
+      return 'Neste sistema os avisos só aparecem com o app rodando. Fechar a '
+          'janela deixa o app no ícone da bandeja (perto do relógio), e os '
+          'avisos continuam. Para fechar de vez, use "Sair" no menu do ícone.';
+    }
+    return 'Neste sistema os avisos só aparecem enquanto o app está aberto '
+        '(pode ficar minimizado). Dica: coloque o app para abrir junto com o '
+        'computador.';
+  }
 }

@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart' show AppLifecycleListener;
 
 import '../../data/reminder_repository.dart';
 import '../pomodoro/pomodoro_controller.dart';
+import '../tray/autostart.dart';
 import 'system_notifier.dart';
 
 export '../../data/reminder_repository.dart'
@@ -21,6 +22,8 @@ class NotificationController extends ChangeNotifier {
     this.repo,
     this.notifier, {
     this.pomodoro,
+    this.autostart,
+    this.trayActive = false,
     DateTime Function()? clock,
     this.debounce = const Duration(seconds: 1),
   }) : _clock = clock ?? DateTime.now;
@@ -28,6 +31,13 @@ class NotificationController extends ChangeNotifier {
   final ReminderRepository repo;
   final Notifier notifier;
   final PomodoroController? pomodoro;
+
+  /// Abrir com o computador (só no Linux, onde o app precisa estar rodando
+  /// para avisar).
+  final Autostart? autostart;
+
+  /// O ícone da bandeja está ativo (fechar a janela só esconde o app).
+  final bool trayActive;
   final DateTime Function() _clock;
 
   /// Espera entre uma mudança e o reagendamento (junta várias mudanças).
@@ -47,7 +57,12 @@ class NotificationController extends ChangeNotifier {
   Future<void> _pending = Future.value();
   bool _disposed = false;
 
+  bool _autostartEnabled = false;
+
   ReminderSettings get settings => _settings;
+
+  /// O app abre sozinho com o computador?
+  bool get autostartEnabled => _autostartEnabled;
   NotifierStatus get status => _status;
 
   /// Os avisos chegam com o app fechado neste aparelho?
@@ -60,6 +75,11 @@ class NotificationController extends ChangeNotifier {
   Future<void> start({bool watchLifecycle = true}) async {
     _settings = await repo.loadSettings();
     _status = await notifier.init();
+    try {
+      _autostartEnabled = await autostart?.isEnabled() ?? false;
+    } on Object {
+      _autostartEnabled = false;
+    }
     _notify();
     if (_disposed) return;
 
@@ -96,6 +116,14 @@ class NotificationController extends ChangeNotifier {
     await repo.saveSettings(s);
     _pending = _pending.then((_) => _replan());
     await _pending;
+  }
+
+  Future<void> setAutostart(bool on) async {
+    final a = autostart;
+    if (a == null) return;
+    await a.setEnabled(on);
+    _autostartEnabled = await a.isEnabled();
+    _notify();
   }
 
   Future<void> requestPermission() async {
