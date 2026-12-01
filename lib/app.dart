@@ -32,7 +32,7 @@ class TdahApp extends StatelessWidget {
   Widget build(BuildContext context) {
     ThemeData theme(Brightness b) => ThemeData(
       colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xFFE5533D), // tomate 🍅
+        seedColor: const Color(0xFF56708A), // azul acinzentado (ardósia)
         brightness: b,
       ),
     );
