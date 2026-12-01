@@ -1,0 +1,212 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
+
+import '../../data/reminder_repository.dart';
+import '../pomodoro/pomodoro_controller.dart';
+import 'system_notifier.dart';
+
+export '../../data/reminder_repository.dart'
+    show ReminderSettings, PlannedReminder, ReminderChannel;
+export 'system_notifier.dart' show NotifierStatus;
+
+/// Mantém os avisos do sistema em dia com as tasks, a agenda e o pomodoro.
+///
+/// Refaz a lista quando algo muda (inclusive pela sincronização), quando o
+/// app volta para a frente e de hora em hora, e entrega ao [Notifier] só o
+/// que mudou.
+class NotificationController extends ChangeNotifier {
+  NotificationController(
+    this.repo,
+    this.notifier, {
+    this.pomodoro,
+    DateTime Function()? clock,
+    this.debounce = const Duration(seconds: 1),
+  }) : _clock = clock ?? DateTime.now;
+
+  final ReminderRepository repo;
+  final Notifier notifier;
+  final PomodoroController? pomodoro;
+  final DateTime Function() _clock;
+
+  /// Espera entre uma mudança e o reagendamento (junta várias mudanças).
+  final Duration debounce;
+
+  ReminderSettings _settings = const ReminderSettings();
+  NotifierStatus _status = NotifierStatus.desconhecido;
+  List<PlannedReminder> _agenda = const [];
+  List<PlannedReminder> _pomodoro = const [];
+  List<PlannedReminder>? _lastSent;
+  final _taskTitles = <int, String?>{};
+
+  StreamSubscription<void>? _changesSub;
+  AppLifecycleListener? _lifecycle;
+  Timer? _debounceTimer;
+  Timer? _hourly;
+  Future<void> _pending = Future.value();
+  bool _disposed = false;
+
+  ReminderSettings get settings => _settings;
+  NotifierStatus get status => _status;
+
+  /// Os avisos chegam com o app fechado neste aparelho?
+  bool get worksWhenClosed => notifier.worksWhenClosed;
+
+  /// Próximos avisos da agenda (para mostrar na tela de ajustes).
+  List<PlannedReminder> get upcoming => _agenda;
+
+  /// Liga tudo. Chamado uma vez, depois do `runApp`.
+  Future<void> start({bool watchLifecycle = true}) async {
+    _settings = await repo.loadSettings();
+    _status = await notifier.init();
+    _notify();
+    if (_disposed) return;
+
+    _changesSub = repo.changes.listen((_) {
+      _taskTitles.clear();
+      _schedule();
+    });
+    pomodoro?.addListener(_onPomodoro);
+    _hourly = Timer.periodic(const Duration(hours: 1), (_) => _schedule());
+    if (watchLifecycle) {
+      _lifecycle = AppLifecycleListener(onResume: _onResume);
+    }
+
+    await _replan();
+    // Android 13+: na primeira vez pergunta se pode mandar avisos.
+    if (_status == NotifierStatus.bloqueado) return;
+    _status = await notifier.requestPermission();
+    _notify();
+  }
+
+  /// Espera o reagendamento em andamento (útil em testes).
+  Future<void> flush() async {
+    if (_debounceTimer?.isActive ?? false) {
+      _debounceTimer!.cancel();
+      _debounceTimer = null;
+      _pending = _pending.then((_) => _replan());
+    }
+    await _pending;
+  }
+
+  Future<void> saveSettings(ReminderSettings s) async {
+    _settings = s;
+    _notify();
+    await repo.saveSettings(s);
+    _pending = _pending.then((_) => _replan());
+    await _pending;
+  }
+
+  Future<void> requestPermission() async {
+    _status = await notifier.requestPermission();
+    _notify();
+  }
+
+  /// Mostra um aviso agora, para conferir se está tudo funcionando.
+  Future<void> test() => notifier.showNow(
+    PlannedReminder(
+      id: 3,
+      at: _clock(),
+      title: 'Teste de aviso',
+      body: 'Se você está vendo isto, os avisos estão funcionando.',
+      channel: ReminderChannel.lembretes,
+    ),
+  );
+
+  void _onResume() {
+    if (notifier is SystemNotifier) {
+      unawaited(
+        (notifier as SystemNotifier).status().then((s) {
+          _status = s;
+          _notify();
+        }),
+      );
+    }
+    _schedule();
+  }
+
+  void _schedule() {
+    if (_disposed) return;
+    _debounceTimer?.cancel();
+    _debounceTimer = Timer(debounce, () {
+      _debounceTimer = null;
+      _pending = _pending.then((_) => _replan());
+    });
+  }
+
+  /// O pomodoro avisa a cada segundo enquanto conta; só reagenda quando a
+  /// lista de avisos dele muda de verdade (começou, pausou, trocou de fase).
+  void _onPomodoro() {
+    _pending = _pending.then((_) => _replanPomodoro());
+  }
+
+  Future<void> _replan() async {
+    if (_disposed) return;
+    try {
+      _agenda = await repo.planAgenda(_settings);
+    } on Object {
+      // Banco fechando etc.: tenta de novo na próxima mudança.
+      return;
+    }
+    await _replanPomodoro(force: true);
+    _notify();
+  }
+
+  Future<void> _replanPomodoro({bool force = false}) async {
+    if (_disposed) return;
+    final p = pomodoro;
+    var list = const <PlannedReminder>[];
+    if (p != null && _settings.pomodoro && p.isRunning) {
+      final id = p.taskId;
+      String? title;
+      if (id != null) {
+        title = _taskTitles.containsKey(id)
+            ? _taskTitles[id]
+            : _taskTitles[id] = await repo.taskTitle(id);
+      }
+      final endsAt = _clock().add(p.remaining);
+      list = ReminderRepository.planPomodoro(
+        phase: p.phase,
+        // Arredonda para o segundo: `remaining` muda um pouquinho a cada
+        // conta e não pode parecer uma mudança.
+        endsAt: DateTime.fromMillisecondsSinceEpoch(
+          (endsAt.millisecondsSinceEpoch / 1000).round() * 1000,
+        ),
+        settings: p.settings,
+        blocksInCycle: p.blocksInCycle,
+        taskTitle: title,
+      );
+    }
+    if (!force && listEquals(list, _pomodoro)) return;
+    _pomodoro = list;
+    await _send();
+  }
+
+  Future<void> _send() async {
+    if (_disposed) return;
+    final all = [..._pomodoro, ..._agenda];
+    if (listEquals(all, _lastSent)) return;
+    _lastSent = all;
+    try {
+      await notifier.sync(all);
+    } on Object catch (e) {
+      debugPrint('Avisos: falha ao agendar: $e');
+    }
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _changesSub?.cancel();
+    pomodoro?.removeListener(_onPomodoro);
+    _lifecycle?.dispose();
+    _debounceTimer?.cancel();
+    _hourly?.cancel();
+    super.dispose();
+  }
+}

@@ -5,15 +5,20 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../notifications/notification_controller.dart';
+import '../notifications/notifications_page.dart';
 import '../tags/tag_scope.dart';
 import '../tags/tags_page.dart';
 import 'sync_controller.dart';
 
-/// Ajustes: tags e sincronização por pasta (Syncthing).
+/// Ajustes: tags, avisos e sincronização por pasta (Syncthing).
 class SyncPage extends StatelessWidget {
-  const SyncPage({super.key, required this.controller});
+  const SyncPage({super.key, required this.controller, this.notifications});
 
   final SyncController controller;
+
+  /// Avisos do sistema (fica de fora nos testes).
+  final NotificationController? notifications;
 
   @override
   Widget build(BuildContext context) {
@@ -21,16 +26,18 @@ class SyncPage extends StatelessWidget {
       appBar: AppBar(title: const Text('Ajustes')),
       body: ListenableBuilder(
         listenable: controller,
-        builder: (context, _) => _Body(controller: controller),
+        builder: (context, _) =>
+            _Body(controller: controller, notifications: notifications),
       ),
     );
   }
 }
 
 class _Body extends StatelessWidget {
-  const _Body({required this.controller});
+  const _Body({required this.controller, this.notifications});
 
   final SyncController controller;
+  final NotificationController? notifications;
 
   static final _when = DateFormat("d 'de' MMM, HH:mm", 'pt_BR');
 
@@ -56,8 +63,26 @@ class _Body extends StatelessWidget {
               ).push(MaterialPageRoute(builder: (_) => TagsPage(repo: tags))),
             ),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 8),
         ],
+        if (notifications case final n?) ...[
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.notifications_outlined),
+              title: const Text('Avisos'),
+              subtitle: const Text(
+                'Lembretes de tasks, compromissos e do pomodoro',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => NotificationsPage(controller: n),
+                ),
+              ),
+            ),
+          ),
+        ],
+        if (tags != null || notifications != null) const SizedBox(height: 24),
         Text('Sincronização', style: theme.textTheme.titleLarge),
         const SizedBox(height: 8),
         const Text(

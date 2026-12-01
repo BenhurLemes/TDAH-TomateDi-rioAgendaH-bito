@@ -1,0 +1,233 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:timezone/timezone.dart' as tz;
+
+import '../../data/reminder_repository.dart';
+
+/// Situação das permissões de aviso neste aparelho.
+enum NotifierStatus {
+  /// Ainda não sabe (iniciando).
+  desconhecido,
+
+  /// Tudo certo: avisos chegam na hora.
+  ok,
+
+  /// Android: chegam, mas podem atrasar alguns minutos (sem alarme exato).
+  semHorarioExato,
+
+  /// O usuário bloqueou as notificações do app.
+  bloqueado,
+
+  /// O sistema não tem como mostrar avisos (ex.: Linux sem servidor de
+  /// notificações).
+  indisponivel,
+}
+
+/// Quem entrega os avisos ao sistema. Separado para os testes usarem um
+/// falso.
+abstract class Notifier {
+  /// O sistema guarda os avisos sozinho (chegam com o app fechado)? Se não,
+  /// eles só aparecem enquanto o app estiver aberto.
+  bool get worksWhenClosed;
+
+  Future<NotifierStatus> init();
+
+  /// Pede para o usuário liberar os avisos (Android 13+).
+  Future<NotifierStatus> requestPermission();
+
+  /// Deixa agendados exatamente estes avisos (tira os que sobraram).
+  Future<void> sync(List<PlannedReminder> wanted);
+
+  /// Mostra um aviso agora (botão "testar").
+  Future<void> showNow(PlannedReminder r);
+}
+
+/// Avisos de verdade, pelo `flutter_local_notifications`.
+///
+/// - Android e Windows: o próprio sistema guarda o agendamento (alarme no
+///   Android, "toast agendado" no Windows), então o aviso chega mesmo com o
+///   app fechado.
+/// - Linux: não existe agendador de avisos no sistema; o app conta o tempo
+///   enquanto está aberto (pode estar minimizado) e mostra na hora.
+class SystemNotifier implements Notifier {
+  SystemNotifier({DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
+
+  final DateTime Function() _clock;
+  final _plugin = FlutterLocalNotificationsPlugin();
+
+  /// O que já foi entregue ao sistema, por número. `null` até a primeira
+  /// sincronização (aí limpa o que tiver ficado de uma execução anterior).
+  Map<int, PlannedReminder>? _applied;
+  final _timers = <int, Timer>{};
+  bool _ready = false;
+  bool _exact = true;
+  Future<void> _queue = Future.value();
+
+  bool get _isAndroid => Platform.isAndroid;
+
+  @override
+  bool get worksWhenClosed => Platform.isAndroid || Platform.isWindows;
+
+  AndroidFlutterLocalNotificationsPlugin? get _android => _plugin
+      .resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin
+      >();
+
+  @override
+  Future<NotifierStatus> init() async {
+    try {
+      final ok = await _plugin.initialize(
+        settings: const InitializationSettings(
+          android: AndroidInitializationSettings('ic_notificacao'),
+          linux: LinuxInitializationSettings(defaultActionName: 'Abrir'),
+          windows: WindowsInitializationSettings(
+            appName: 'TDAH',
+            appUserModelId: 'BenhurLemes.TDAH.App',
+            guid: '38e2077c-bcd5-4dff-809c-66b016567507',
+          ),
+        ),
+      );
+      _ready = ok ?? true;
+    } on Object {
+      _ready = false;
+    }
+    return status();
+  }
+
+  /// Confere de novo as permissões (o usuário pode ter mudado nos ajustes).
+  Future<NotifierStatus> status() async {
+    if (!_ready) return NotifierStatus.indisponivel;
+    if (!_isAndroid) return NotifierStatus.ok;
+    final android = _android;
+    if (android == null) return NotifierStatus.ok;
+    final enabled = await android.areNotificationsEnabled() ?? true;
+    if (!enabled) return NotifierStatus.bloqueado;
+    final exact = await android.canScheduleExactNotifications() ?? true;
+    if (exact != _exact) {
+      _exact = exact;
+      // O modo mudou: agenda tudo de novo no modo novo.
+      final applied = _applied;
+      if (applied != null) {
+        _applied = {};
+        await sync(applied.values.toList());
+      }
+    }
+    return exact ? NotifierStatus.ok : NotifierStatus.semHorarioExato;
+  }
+
+  @override
+  Future<NotifierStatus> requestPermission() async {
+    if (!_ready) return NotifierStatus.indisponivel;
+    if (_isAndroid) await _android?.requestNotificationsPermission();
+    return status();
+  }
+
+  @override
+  Future<void> sync(List<PlannedReminder> wanted) {
+    // Uma de cada vez, na ordem em que foram pedidas.
+    final run = _queue.then((_) => _sync(wanted));
+    _queue = run.catchError((Object _) {});
+    return run;
+  }
+
+  Future<void> _sync(List<PlannedReminder> wanted) async {
+    if (!_ready) return;
+    final now = _clock();
+    // O Windows recusa agendar no passado; uma folguinha evita a corrida.
+    final soon = now.add(const Duration(seconds: 2));
+    final next = {
+      for (final r in wanted)
+        if (r.at.isAfter(soon)) r.id: r,
+    };
+
+    var applied = _applied;
+    if (applied == null) {
+      applied = {};
+      if (worksWhenClosed) {
+        // Sobras da última vez que o app rodou: o conteúdo pode ter mudado.
+        for (final p in await _plugin.pendingNotificationRequests()) {
+          await _plugin.cancel(id: p.id);
+        }
+      }
+    }
+
+    for (final MapEntry(key: id, value: old) in applied.entries) {
+      if (next[id] == old) continue;
+      // Só cancela o que ainda não apareceu: cancelar um aviso que já foi
+      // mostrado apagaria ele da bandeja de notificações.
+      if (old.at.isAfter(now)) await _cancel(id);
+    }
+    for (final r in next.values) {
+      if (applied[r.id] == r) continue;
+      await _schedule(r);
+    }
+    _applied = next;
+  }
+
+  Future<void> _cancel(int id) async {
+    if (worksWhenClosed) {
+      await _plugin.cancel(id: id);
+    } else {
+      _timers.remove(id)?.cancel();
+    }
+  }
+
+  Future<void> _schedule(PlannedReminder r) async {
+    if (!worksWhenClosed) {
+      _timers.remove(r.id)?.cancel();
+      _timers[r.id] = Timer(r.at.difference(_clock()), () {
+        _timers.remove(r.id);
+        unawaited(showNow(r).catchError((Object _) {}));
+      });
+      return;
+    }
+    await _plugin.zonedSchedule(
+      id: r.id,
+      // Hora absoluta: a conversão para o fuso local já foi feita no app.
+      scheduledDate: tz.TZDateTime.from(r.at, tz.UTC),
+      title: r.title,
+      body: r.body,
+      notificationDetails: _details(r.channel),
+      androidScheduleMode: _exact
+          ? AndroidScheduleMode.exactAllowWhileIdle
+          : AndroidScheduleMode.inexactAllowWhileIdle,
+    );
+  }
+
+  @override
+  Future<void> showNow(PlannedReminder r) async {
+    if (!_ready) return;
+    await _plugin.show(
+      id: r.id,
+      title: r.title,
+      body: r.body,
+      notificationDetails: _details(r.channel),
+    );
+  }
+
+  static NotificationDetails _details(ReminderChannel channel) =>
+      switch (channel) {
+        ReminderChannel.lembretes => const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'lembretes',
+            'Tasks e agenda',
+            channelDescription: 'Lembretes de tasks e compromissos',
+            importance: Importance.high,
+            priority: Priority.high,
+            category: AndroidNotificationCategory.reminder,
+          ),
+        ),
+        ReminderChannel.pomodoro => const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'pomodoro',
+            'Pomodoro',
+            channelDescription: 'Fim do foco e fim da pausa',
+            importance: Importance.high,
+            priority: Priority.high,
+            category: AndroidNotificationCategory.alarm,
+          ),
+        ),
+      };
+}

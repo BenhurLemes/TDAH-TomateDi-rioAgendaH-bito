@@ -7,6 +7,7 @@ import '../../data/agenda_repository.dart';
 import '../../data/diary_repository.dart';
 import '../agenda/agenda_page.dart';
 import '../diary/diary_page.dart';
+import '../notifications/notification_controller.dart';
 import '../pomodoro/pomodoro_controller.dart';
 import '../pomodoro/pomodoro_page.dart';
 import '../sync/sync_controller.dart';
@@ -23,12 +24,14 @@ class HomeShell extends StatefulWidget {
     required this.diary,
     required this.sync,
     required this.pomodoro,
+    this.notifications,
   });
 
   final AgendaRepository agenda;
   final DiaryRepository diary;
   final SyncController sync;
   final PomodoroController pomodoro;
+  final NotificationController? notifications;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -112,7 +115,7 @@ class _HomeShellState extends State<HomeShell> {
         PomodoroPage(controller: widget.pomodoro),
         AgendaPage(repo: widget.agenda),
         DiaryPage(repo: widget.diary),
-        SyncPage(controller: widget.sync),
+        SyncPage(controller: widget.sync, notifications: widget.notifications),
       ],
     );
     void select(int i) => setState(() => _index = i);
