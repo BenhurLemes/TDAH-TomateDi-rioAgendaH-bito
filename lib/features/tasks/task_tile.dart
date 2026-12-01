@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/database.dart';
 import '../../data/tag_repository.dart';
+import '../pomodoro/pomodoro_scope.dart';
 import '../tags/tag_widgets.dart';
 import 'due_label.dart';
 
@@ -24,6 +25,7 @@ class TaskTile extends StatelessWidget {
     final done = task.completedAt != null;
     final overdue = isOverdue(task, now);
     final due = dueLabel(task, now);
+    final pomodoro = PomodoroScope.read(context);
 
     final details = <Widget>[
       if (due.isNotEmpty)
@@ -67,13 +69,25 @@ class TaskTile extends StatelessWidget {
           TagPills(target: TagTarget.task, itemId: task.id),
         ],
       ),
-      trailing: task.priority == TaskPriority.alta && !done
-          ? Icon(
-              Icons.priority_high,
-              color: scheme.error,
-              semanticLabel: 'Prioridade alta',
-            )
-          : null,
+      trailing: done
+          ? null
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (task.priority == TaskPriority.alta)
+                  Icon(
+                    Icons.priority_high,
+                    color: scheme.error,
+                    semanticLabel: 'Prioridade alta',
+                  ),
+                if (pomodoro != null)
+                  IconButton(
+                    tooltip: 'Focar nesta task',
+                    icon: const Icon(Icons.play_circle_outline),
+                    onPressed: () => pomodoro.focusOn(task),
+                  ),
+              ],
+            ),
     );
   }
 }
