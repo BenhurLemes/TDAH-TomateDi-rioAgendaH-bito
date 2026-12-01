@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -6,9 +8,12 @@ import 'data/agenda_repository.dart';
 import 'data/database.dart';
 import 'data/diary_repository.dart';
 import 'data/pomodoro_repository.dart';
+import 'data/reminder_repository.dart';
 import 'data/sync_repository.dart';
 import 'data/tag_repository.dart';
 import 'data/task_repository.dart';
+import 'features/notifications/notification_controller.dart';
+import 'features/notifications/system_notifier.dart';
 import 'features/pomodoro/pomodoro_controller.dart';
 import 'features/sync/sync_controller.dart';
 
@@ -21,13 +26,23 @@ Future<void> main() async {
   final tasks = TaskRepository(db);
   final pomodoro = PomodoroController(PomodoroRepository(db, tasks));
   await pomodoro.load();
+  final agenda = AgendaRepository(db, tasks);
+  final notifications = NotificationController(
+    ReminderRepository(db, agenda),
+    SystemNotifier(),
+    pomodoro: pomodoro,
+  );
   runApp(
     TdahApp(
-      agenda: AgendaRepository(db, tasks),
+      agenda: agenda,
       diary: DiaryRepository(db),
       tags: TagRepository(db),
       sync: sync,
       pomodoro: pomodoro,
+      notifications: notifications,
     ),
   );
+  // Depois de abrir a tela: no Android 13+ pode aparecer o pedido de
+  // permissão para mandar avisos.
+  unawaited(notifications.start());
 }
