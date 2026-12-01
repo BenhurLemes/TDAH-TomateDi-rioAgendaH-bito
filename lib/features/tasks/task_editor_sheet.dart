@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/database.dart';
 import '../../data/task_repository.dart';
+import '../agenda/recurrence_picker.dart';
 
 /// O que aconteceu no editor.
 enum EditorResult { saved, deleted }
@@ -47,6 +48,7 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> {
   DateTime? _date;
   TimeOfDay? _time;
   late int _pomodoros;
+  Recurrence? _recurrence;
 
   bool get _isNew => widget.task == null;
 
@@ -62,6 +64,7 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> {
       _time = TimeOfDay.fromDateTime(t.dueAt!);
     }
     _pomodoros = t?.estimatedPomodoros ?? 0;
+    _recurrence = t?.recurrence;
   }
 
   @override
@@ -114,6 +117,7 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> {
         dueAt: _dueAt,
         dueHasTime: _time != null,
         estimatedPomodoros: _pomodoros,
+        recurrence: _recurrence,
       );
     } else {
       await widget.repo.save(
@@ -124,6 +128,7 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> {
           dueAt: Value(_dueAt),
           dueHasTime: _time != null,
           estimatedPomodoros: _pomodoros,
+          recurrence: Value(_recurrence),
         ),
       );
     }
@@ -195,6 +200,7 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> {
                       : () => setState(() {
                           _date = null;
                           _time = null;
+                          _recurrence = null;
                         }),
                 ),
                 InputChip(
@@ -204,6 +210,15 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> {
                   onDeleted: _time == null
                       ? null
                       : () => setState(() => _time = null),
+                ),
+                // Rotina: ao concluir, a task volta na próxima data.
+                RecurrenceChip(
+                  value: _recurrence,
+                  anchor: _date ?? DateTime.now(),
+                  onChanged: (r) => setState(() {
+                    _recurrence = r;
+                    if (r != null) _date ??= DateTime.now();
+                  }),
                 ),
               ],
             ),

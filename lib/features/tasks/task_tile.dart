@@ -30,6 +30,8 @@ class TaskTile extends StatelessWidget {
           text: overdue ? 'Atrasada · $due' : due,
           color: overdue ? scheme.error : null,
         ),
+      if (task.recurrence != null)
+        _Chip(icon: Icons.repeat, text: task.recurrence!.describe()),
       if (task.estimatedPomodoros > 0)
         _Chip(
           icon: Icons.timer_outlined,

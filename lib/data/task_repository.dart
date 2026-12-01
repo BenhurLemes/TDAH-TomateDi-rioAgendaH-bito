@@ -87,6 +87,7 @@ class TaskRepository {
     DateTime? dueAt,
     bool dueHasTime = false,
     int estimatedPomodoros = 0,
+    Recurrence? recurrence,
   }) {
     final now = _clock();
     return _db
@@ -99,6 +100,8 @@ class TaskRepository {
             dueAt: Value(_normalizeDue(dueAt, dueHasTime)),
             dueHasTime: Value(dueAt != null && dueHasTime),
             estimatedPomodoros: Value(estimatedPomodoros),
+            // Rotina só faz sentido com data.
+            recurrence: Value(dueAt == null ? null : recurrence),
             createdAt: Value(now),
             updatedAt: Value(now),
           ),
@@ -111,19 +114,81 @@ class TaskRepository {
       notes: Value(_blankToNull(task.notes)),
       dueAt: Value(_normalizeDue(task.dueAt, task.dueHasTime)),
       dueHasTime: task.dueAt != null && task.dueHasTime,
+      recurrence: Value(task.dueAt == null ? null : task.recurrence),
       updatedAt: _clock(),
     );
     return _db.update(_db.tasks).replace(fixed);
   }
 
+  /// Marca como feita/pendente.
+  ///
+  /// Task de rotina: ao concluir, nasce uma nova task pendente na próxima
+  /// data da regra (a concluída fica no histórico). Ao desmarcar, essa
+  /// próxima é removida se ainda estiver pendente, para não duplicar.
   Future<void> setDone(int id, bool done) {
     final now = _clock();
-    return (_db.update(_db.tasks)..where((t) => t.id.equals(id))).write(
-      TasksCompanion(
-        completedAt: Value(done ? now : null),
-        updatedAt: Value(now),
-      ),
-    );
+    return _db.transaction(() async {
+      final task = await getById(id);
+      if (task == null) return;
+      if ((task.completedAt != null) == done) return;
+
+      await (_db.update(_db.tasks)..where((t) => t.id.equals(id))).write(
+        TasksCompanion(
+          completedAt: Value(done ? now : null),
+          updatedAt: Value(now),
+        ),
+      );
+
+      final rule = task.recurrence;
+      final due = task.dueAt;
+      if (rule == null || due == null) return;
+
+      if (done) {
+        final already = await (_db.select(
+          _db.tasks,
+        )..where((t) => t.repeatedFromId.equals(id))).get();
+        if (already.isNotEmpty) return;
+        final next = rule.nextAfter(due, due);
+        if (next == null) return;
+        await _db
+            .into(_db.tasks)
+            .insert(
+              TasksCompanion.insert(
+                title: task.title,
+                notes: Value(task.notes),
+                priority: Value(task.priority),
+                dueAt: Value(next),
+                dueHasTime: Value(task.dueHasTime),
+                estimatedPomodoros: Value(task.estimatedPomodoros),
+                recurrence: Value(rule),
+                repeatedFromId: Value(id),
+                createdAt: Value(now),
+                updatedAt: Value(now),
+              ),
+            );
+      } else {
+        await (_db.delete(_db.tasks)..where(
+              (t) => t.repeatedFromId.equals(id) & t.completedAt.isNull(),
+            ))
+            .go();
+      }
+    });
+  }
+
+  /// Tasks com data em `[from, to)`, mais as tasks de rotina pendentes que
+  /// começam antes de `to` (as próximas ocorrências delas aparecem na agenda).
+  Future<List<Task>> between(DateTime from, DateTime to) {
+    final q = _db.select(_db.tasks)
+      ..where(
+        (t) =>
+            (t.dueAt.isBiggerOrEqualValue(from) &
+                t.dueAt.isSmallerThanValue(to)) |
+            (t.recurrence.isNotNull() &
+                t.completedAt.isNull() &
+                t.dueAt.isSmallerThanValue(to)),
+      )
+      ..orderBy([(t) => OrderingTerm.asc(t.dueAt)]);
+    return q.get();
   }
 
   Future<void> delete(int id) =>
