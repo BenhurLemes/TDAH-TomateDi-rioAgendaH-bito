@@ -6,7 +6,8 @@ plugins {
 
 android {
     namespace = "io.github.benhurlemes.tdah_app"
-    compileSdk = flutter.compileSdkVersion
+    // permission_handler (pasta do Syncthing) exige compilar com a API 37+.
+    compileSdk = maxOf(flutter.compileSdkVersion, 37)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
