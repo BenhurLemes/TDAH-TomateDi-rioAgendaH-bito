@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
@@ -10,6 +12,33 @@ part 'database.g.dart';
 /// Prioridade de uma task. A ordem importa: é salva como índice no banco.
 enum TaskPriority { baixa, normal, alta }
 
+final _random = Random.secure();
+
+/// Código único (32 letras hexadecimais) que identifica um item em todos os
+/// aparelhos. O `id` numérico é só deste aparelho; na sincronização vale o
+/// [newSyncId].
+String newSyncId() => List.generate(
+  16,
+  (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+).join();
+
+/// Código previsível derivado de outro: a próxima task de uma rotina recebe
+/// sempre o mesmo código, mesmo se a anterior for concluída em dois
+/// aparelhos antes de sincronizar (assim não vira duas).
+String deriveSyncId(String parent, String salt) {
+  String fnv(int seed) {
+    // FNV-1a de 64 bits (os ints do Dart "dão a volta" no estouro).
+    var h = 0xcbf29ce484222325 ^ seed;
+    for (final c in '$parent/$salt'.codeUnits) {
+      h ^= c;
+      h *= 0x100000001b3;
+    }
+    return h.toUnsigned(64).toRadixString(16).padLeft(16, '0');
+  }
+
+  return fnv(1) + fnv(2);
+}
+
 /// Uma task da lista.
 ///
 /// Pensada para crescer junto com o app:
@@ -17,8 +46,12 @@ enum TaskPriority { baixa, normal, alta }
 /// - [estimatedPomodoros] / [completedPomodoros] alimentam o pomodoro.
 /// - as tags ficam na tabela [TaskTags], ligando [Tasks] a [Tags].
 @DataClassName('Task')
+@TableIndex(name: 'tasks_sync_id', columns: {#syncId}, unique: true)
 class Tasks extends Table {
   IntColumn get id => integer().autoIncrement()();
+
+  /// Código do item na sincronização (igual em todos os aparelhos).
+  TextColumn get syncId => text().clientDefault(newSyncId)();
   TextColumn get title => text().withLength(min: 1, max: 200)();
   TextColumn get notes => text().nullable()();
   IntColumn get priority => intEnum<TaskPriority>().withDefault(
@@ -75,8 +108,12 @@ class TaskTags extends Table {
 
 /// Compromisso/evento da agenda. Pode se repetir ([recurrence]).
 @DataClassName('Event')
+@TableIndex(name: 'events_sync_id', columns: {#syncId}, unique: true)
 class Events extends Table {
   IntColumn get id => integer().autoIncrement()();
+
+  /// Código do item na sincronização (igual em todos os aparelhos).
+  TextColumn get syncId => text().clientDefault(newSyncId)();
   TextColumn get title => text().withLength(min: 1, max: 200)();
   TextColumn get notes => text().nullable()();
 
@@ -122,15 +159,49 @@ class EventTags extends Table {
   Set<Column> get primaryKey => {eventId, tagId};
 }
 
+/// Marca de apagado: lembra que um item (task ou evento) foi apagado, para
+/// que a sincronização apague também nos outros aparelhos em vez de trazer
+/// o item de volta.
+@DataClassName('Tombstone')
+class SyncTombstones extends Table {
+  TextColumn get syncId => text()();
+
+  /// `task` ou `event`.
+  TextColumn get kind => text()();
+  DateTimeColumn get deletedAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {syncId};
+}
+
+/// Ajustes do app (chave → valor), como a pasta de sincronização.
+@DataClassName('Setting')
+class Settings extends Table {
+  TextColumn get key => text()();
+  TextColumn get value => text()();
+
+  @override
+  Set<Column> get primaryKey => {key};
+}
+
 @DriftDatabase(
-  tables: [Tasks, Tags, TaskTags, Events, EventExceptions, EventTags],
+  tables: [
+    Tasks,
+    Tags,
+    TaskTags,
+    Events,
+    EventExceptions,
+    EventTags,
+    SyncTombstones,
+    Settings,
+  ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor])
     : super(executor ?? driftDatabase(name: 'tdah_app'));
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -144,9 +215,66 @@ class AppDatabase extends _$AppDatabase {
         await m.createTable(eventExceptions);
         await m.createTable(eventTags);
       }
+      if (from < 3) {
+        // Sincronização: código único para cada task/evento já existente,
+        // marcas de apagado e ajustes. Só adiciona, nada é apagado.
+        // Vindo da versão 1, `events` acabou de ser criada acima já com a
+        // coluna nova.
+        for (final table in ['tasks', if (from >= 2) 'events']) {
+          await customStatement(
+            "ALTER TABLE $table ADD COLUMN sync_id TEXT NOT NULL DEFAULT ''",
+          );
+          await customStatement(
+            'UPDATE $table SET sync_id = lower(hex(randomblob(16)))',
+          );
+        }
+        await m.createIndex(tasksSyncId);
+        await m.createIndex(eventsSyncId);
+        await m.createTable(syncTombstones);
+        await m.createTable(settings);
+      }
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
     },
   );
+
+  /// Lê um ajuste salvo.
+  Future<String?> getSetting(String key) async => (await (select(
+    settings,
+  )..where((s) => s.key.equals(key))).getSingleOrNull())?.value;
+
+  /// Salva um ajuste; `null` apaga.
+  Future<void> setSetting(String key, String? value) async {
+    if (value == null) {
+      await (delete(settings)..where((s) => s.key.equals(key))).go();
+    } else {
+      await into(settings).insertOnConflictUpdate(
+        SettingsCompanion.insert(key: key, value: value),
+      );
+    }
+  }
+
+  /// Registra que o item [syncId] foi apagado em [at].
+  Future<void> markDeleted(String syncId, String kind, DateTime at) =>
+      into(syncTombstones).insertOnConflictUpdate(
+        SyncTombstonesCompanion.insert(
+          syncId: syncId,
+          kind: kind,
+          deletedAt: at,
+        ),
+      );
+
+  /// Item voltou (desfazer ou recriado): tira a marca de apagado e devolve
+  /// um `updatedAt` que vence a marca nos outros aparelhos.
+  Future<DateTime> unmarkDeleted(String syncId, DateTime now) async {
+    final tomb = await (select(
+      syncTombstones,
+    )..where((t) => t.syncId.equals(syncId))).getSingleOrNull();
+    if (tomb == null) return now;
+    await (delete(syncTombstones)..where((t) => t.syncId.equals(syncId))).go();
+    // O banco guarda segundos: garante que fique depois da marca.
+    final min = tomb.deletedAt.add(const Duration(seconds: 1));
+    return now.isBefore(min) ? min : now;
+  }
 }

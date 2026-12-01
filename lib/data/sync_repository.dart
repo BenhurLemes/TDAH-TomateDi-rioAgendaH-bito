@@ -1,0 +1,569 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:drift/drift.dart';
+
+import 'database.dart';
+
+/// Outro aparelho visto na pasta de sincronização.
+class SyncDevice {
+  const SyncDevice({required this.id, required this.name, this.writtenAt});
+
+  final String id;
+  final String name;
+
+  /// Quando aquele aparelho gravou o arquivo dele pela última vez.
+  final DateTime? writtenAt;
+}
+
+/// Resultado de uma sincronização.
+class SyncResult {
+  const SyncResult({
+    required this.received,
+    required this.devices,
+    required this.warnings,
+  });
+
+  /// Quantos itens (tasks, eventos ou itens apagados) vieram de outros
+  /// aparelhos e mudaram algo aqui.
+  final int received;
+  final List<SyncDevice> devices;
+
+  /// Arquivos que não deu para ler (tentamos de novo na próxima vez).
+  final List<String> warnings;
+}
+
+/// Erro com mensagem pronta para mostrar na tela.
+class SyncException implements Exception {
+  const SyncException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+/// Sincroniza tasks e eventos por uma pasta comum (ex.: Syncthing).
+///
+/// Como funciona:
+/// - cada aparelho grava só o seu arquivo `TDAH-sync/<aparelho>.json`, com
+///   tudo o que ele tem (inclusive as marcas de apagado). Ninguém escreve no
+///   arquivo do outro, então o Syncthing nunca cria cópias em conflito;
+/// - ao sincronizar, lê os arquivos dos outros e junta item por item pelo
+///   `syncId`: vale a versão com `updatedAt` mais recente. Uma marca de
+///   apagado vence uma edição do mesmo instante;
+/// - o banco SQLite nunca vai para a pasta (copiar um banco aberto pode
+///   corrompê-lo).
+class SyncRepository {
+  SyncRepository(this._db, {DateTime Function()? clock, String? deviceName})
+    : _clock = clock ?? DateTime.now,
+      _deviceName = deviceName ?? _defaultDeviceName();
+
+  final AppDatabase _db;
+  final DateTime Function() _clock;
+  final String _deviceName;
+
+  static const formatVersion = 1;
+  static const subfolder = 'TDAH-sync';
+  static const _folderKey = 'sync.folder';
+  static const _deviceIdKey = 'sync.deviceId';
+  static const _lastSyncKey = 'sync.lastAt';
+
+  String get deviceName => _deviceName;
+
+  /// Pasta escolhida (a pasta do Syncthing). Nula = sincronização desligada.
+  Future<String?> folder() => _db.getSetting(_folderKey);
+
+  Future<void> setFolder(String? path) =>
+      _db.setSetting(_folderKey, path?.trim().isEmpty ?? true ? null : path);
+
+  Future<DateTime?> lastSyncAt() async {
+    final v = await _db.getSetting(_lastSyncKey);
+    return v == null ? null : DateTime.fromMillisecondsSinceEpoch(int.parse(v));
+  }
+
+  /// Código deste aparelho (criado na primeira vez).
+  Future<String> deviceId() async {
+    final saved = await _db.getSetting(_deviceIdKey);
+    if (saved != null) return saved;
+    final id = newSyncId();
+    await _db.setSetting(_deviceIdKey, id);
+    return id;
+  }
+
+  /// Avisa quando tasks ou eventos mudam aqui (para sincronizar em seguida).
+  Stream<void> localChanges() => _db.tableUpdates(
+    TableUpdateQuery.onAllTables([
+      _db.tasks,
+      _db.events,
+      _db.eventExceptions,
+      _db.syncTombstones,
+    ]),
+  );
+
+  /// Lê os outros aparelhos, junta com os dados daqui e grava o arquivo
+  /// deste aparelho.
+  Future<SyncResult> syncNow() async {
+    final path = await folder();
+    if (path == null) {
+      throw const SyncException('Escolha a pasta de sincronização primeiro.');
+    }
+    final root = Directory(path);
+    if (!await root.exists()) {
+      throw SyncException('A pasta "$path" não existe mais.');
+    }
+    final dir = Directory('${root.path}${Platform.pathSeparator}$subfolder');
+    final myId = await deviceId();
+
+    final remotes = <_Snapshot>[];
+    final devices = <SyncDevice>[];
+    final warnings = <String>[];
+    try {
+      await dir.create(recursive: true);
+      await for (final entity in dir.list()) {
+        if (entity is! File) continue;
+        final name = entity.uri.pathSegments.last;
+        // Só arquivos de aparelho. Cópias de conflito do Syncthing
+        // (`*.sync-conflict-*`) e temporários ficam de fora.
+        if (!name.endsWith('.json') || name.contains('sync-conflict')) {
+          continue;
+        }
+        if (name == '$myId.json') continue;
+        try {
+          final json =
+              jsonDecode(await entity.readAsString()) as Map<String, dynamic>;
+          if ((json['formato'] as int) > formatVersion) {
+            warnings.add(
+              '$name: feito por uma versão mais nova do app. '
+              'Atualize este aparelho.',
+            );
+            continue;
+          }
+          final snap = _Snapshot.fromJson(json);
+          // Confere cada item antes de mexer no banco.
+          snap.tasks.forEach(_taskCompanion);
+          for (final e in snap.events) {
+            _eventCompanion(e);
+            (e['skipped'] as List).cast<int>().toList();
+          }
+          remotes.add(snap);
+          devices.add(
+            SyncDevice(
+              id: snap.deviceId,
+              name: snap.deviceName,
+              writtenAt: await entity.lastModified(),
+            ),
+          );
+        } on Object {
+          // Pode estar no meio de uma cópia: tenta de novo na próxima.
+          warnings.add('Não consegui ler $name agora.');
+        }
+      }
+    } on FileSystemException catch (e) {
+      throw SyncException(_fsMessage(e, path));
+    }
+
+    final received = await _merge(remotes);
+
+    try {
+      await _writeOwn(dir, myId);
+    } on FileSystemException catch (e) {
+      throw SyncException(_fsMessage(e, path));
+    }
+    await _db.setSetting(
+      _lastSyncKey,
+      _clock().millisecondsSinceEpoch.toString(),
+    );
+    devices.sort((a, b) => a.name.compareTo(b.name));
+    return SyncResult(received: received, devices: devices, warnings: warnings);
+  }
+
+  static String _fsMessage(FileSystemException e, String path) {
+    final denied =
+        e.osError?.errorCode == 13 || e.osError?.errorCode == 5; // EACCES
+    return denied
+        ? 'Sem permissão para usar a pasta "$path".'
+        : 'Erro ao usar a pasta "$path": ${e.message}';
+  }
+
+  // ---------------------------------------------------------------------
+  // Junção
+  // ---------------------------------------------------------------------
+
+  Future<int> _merge(List<_Snapshot> remotes) => _db.transaction(() async {
+    final local = await _readLocal();
+    var changed = 0;
+
+    // Melhor versão vinda de fora para cada item.
+    final bestTasks = <String, _Version>{};
+    final bestEvents = <String, _Version>{};
+    for (final snap in remotes) {
+      for (final r in snap.tasks) {
+        _keepBest(bestTasks, _Version.row(r));
+      }
+      for (final r in snap.events) {
+        _keepBest(bestEvents, _Version.row(r));
+      }
+      for (final t in snap.tombstones) {
+        final target = t.kind == 'event' ? bestEvents : bestTasks;
+        _keepBest(target, _Version.deleted(t.syncId, t.deletedAt));
+      }
+    }
+
+    // Tasks
+    final appliedTasks = <Map<String, dynamic>>[];
+    for (final remote in bestTasks.values) {
+      final row = local.tasks[remote.syncId];
+      final tomb = local.tombstones[remote.syncId];
+      if (!_remoteWins(remote, row, tomb)) continue;
+      changed++;
+      if (remote.deleted) {
+        if (row != null) {
+          await (_db.delete(
+            _db.tasks,
+          )..where((t) => t.syncId.equals(remote.syncId))).go();
+        }
+        await _db.markDeleted(remote.syncId, 'task', remote.stamp);
+        continue;
+      }
+      await _deleteTomb(remote.syncId);
+      final r = remote.record!;
+      final companion = _taskCompanion(r);
+      if (row == null) {
+        await _db.into(_db.tasks).insert(companion);
+      } else {
+        await (_db.update(
+          _db.tasks,
+        )..where((t) => t.syncId.equals(remote.syncId))).write(companion);
+      }
+      appliedTasks.add(r);
+    }
+    // Liga cada task de rotina à anterior (depois que todas existem).
+    for (final r in appliedTasks) {
+      final parent = r['repeatedFrom'] as String?;
+      int? parentId;
+      if (parent != null) {
+        parentId = (await (_db.select(
+          _db.tasks,
+        )..where((t) => t.syncId.equals(parent))).getSingleOrNull())?.id;
+      }
+      await (_db.update(_db.tasks)
+            ..where((t) => t.syncId.equals(r['syncId'] as String)))
+          .write(TasksCompanion(repeatedFromId: Value(parentId)));
+    }
+
+    // Eventos
+    for (final remote in bestEvents.values) {
+      final row = local.events[remote.syncId];
+      final tomb = local.tombstones[remote.syncId];
+      if (!_remoteWins(remote, row, tomb)) continue;
+      changed++;
+      if (remote.deleted) {
+        if (row != null) {
+          await (_db.delete(
+            _db.events,
+          )..where((e) => e.syncId.equals(remote.syncId))).go();
+        }
+        await _db.markDeleted(remote.syncId, 'event', remote.stamp);
+        continue;
+      }
+      await _deleteTomb(remote.syncId);
+      final r = remote.record!;
+      final companion = _eventCompanion(r);
+      final int id;
+      if (row == null) {
+        id = await _db.into(_db.events).insert(companion);
+      } else {
+        await (_db.update(
+          _db.events,
+        )..where((e) => e.syncId.equals(remote.syncId))).write(companion);
+        id = (await (_db.select(
+          _db.events,
+        )..where((e) => e.syncId.equals(remote.syncId))).getSingle()).id;
+      }
+      await (_db.delete(
+        _db.eventExceptions,
+      )..where((x) => x.eventId.equals(id))).go();
+      for (final ms in (r['skipped'] as List).cast<int>()) {
+        await _db
+            .into(_db.eventExceptions)
+            .insert(
+              EventExceptionsCompanion.insert(
+                eventId: id,
+                day: DateTime.fromMillisecondsSinceEpoch(ms),
+              ),
+              mode: InsertMode.insertOrIgnore,
+            );
+      }
+    }
+    return changed;
+  });
+
+  static void _keepBest(Map<String, _Version> map, _Version v) {
+    final current = map[v.syncId];
+    if (current == null || v.beats(current)) map[v.syncId] = v;
+  }
+
+  /// A versão de fora só entra se vencer o que existe aqui.
+  static bool _remoteWins(_Version remote, _Version? row, _Version? tomb) {
+    for (final mine in [row, tomb]) {
+      if (mine != null && !remote.beats(mine)) return false;
+    }
+    return true;
+  }
+
+  Future<void> _deleteTomb(String syncId) => (_db.delete(
+    _db.syncTombstones,
+  )..where((t) => t.syncId.equals(syncId))).go();
+
+  Future<_Local> _readLocal() async {
+    final tasks = await _db.select(_db.tasks).get();
+    final events = await _db.select(_db.events).get();
+    final exceptions = await _db.select(_db.eventExceptions).get();
+    final tombs = await _db.select(_db.syncTombstones).get();
+
+    final syncIdOf = {for (final t in tasks) t.id: t.syncId};
+    final skipped = <int, List<int>>{};
+    for (final x in exceptions) {
+      (skipped[x.eventId] ??= []).add(x.day.millisecondsSinceEpoch);
+    }
+    return _Local(
+      tasks: {
+        for (final t in tasks)
+          t.syncId: _Version.row(
+            _taskJson(
+              t,
+              t.repeatedFromId == null ? null : syncIdOf[t.repeatedFromId],
+            ),
+          ),
+      },
+      events: {
+        for (final e in events)
+          e.syncId: _Version.row(_eventJson(e, skipped[e.id] ?? const [])),
+      },
+      tombstones: {
+        for (final t in tombs)
+          t.syncId: _Version.deleted(t.syncId, t.deletedAt),
+      },
+      tombstoneKinds: {for (final t in tombs) t.syncId: t.kind},
+    );
+  }
+
+  Future<void> _writeOwn(Directory dir, String myId) async {
+    final local = await _readLocal();
+    String sortedBy(Map<String, dynamic> m) => m['syncId'] as String;
+    final tasks = [for (final v in local.tasks.values) v.record!]
+      ..sort((a, b) => sortedBy(a).compareTo(sortedBy(b)));
+    final events = [for (final v in local.events.values) v.record!]
+      ..sort((a, b) => sortedBy(a).compareTo(sortedBy(b)));
+    final tombs = local.tombstones.values.toList()
+      ..sort((a, b) => a.syncId.compareTo(b.syncId));
+
+    final content = const JsonEncoder.withIndent(' ').convert({
+      'formato': formatVersion,
+      'aparelho': {'id': myId, 'nome': _deviceName},
+      'tasks': tasks,
+      'eventos': events,
+      'apagados': [
+        for (final t in tombs)
+          {
+            'syncId': t.syncId,
+            'tipo': local.tombstoneKinds[t.syncId],
+            'em': t.stamp.millisecondsSinceEpoch,
+          },
+      ],
+    });
+
+    final file = File('${dir.path}${Platform.pathSeparator}$myId.json');
+    // Nada mudou: não regrava (evita tráfego à toa no Syncthing).
+    if (await file.exists() && await file.readAsString() == content) return;
+    // Grava num temporário e renomeia, para ninguém ler o arquivo pela metade.
+    final tmp = File('${dir.path}${Platform.pathSeparator}.$myId.json.tmp');
+    await tmp.writeAsString(content, flush: true);
+    await tmp.rename(file.path);
+  }
+
+  // ---------------------------------------------------------------------
+  // Conversão de/para JSON
+  // ---------------------------------------------------------------------
+
+  static int? _ms(DateTime? d) => d?.millisecondsSinceEpoch;
+  static DateTime? _date(Object? v) =>
+      v == null ? null : DateTime.fromMillisecondsSinceEpoch(v as int);
+
+  static Map<String, dynamic> _taskJson(Task t, String? repeatedFrom) => {
+    'syncId': t.syncId,
+    'title': t.title,
+    'notes': t.notes,
+    'priority': t.priority.index,
+    'dueAt': _ms(t.dueAt),
+    'dueHasTime': t.dueHasTime,
+    'estimatedPomodoros': t.estimatedPomodoros,
+    'completedPomodoros': t.completedPomodoros,
+    'recurrence': t.recurrence?.encode(),
+    'repeatedFrom': repeatedFrom,
+    'completedAt': _ms(t.completedAt),
+    'createdAt': _ms(t.createdAt),
+    'updatedAt': _ms(t.updatedAt),
+  };
+
+  static TasksCompanion _taskCompanion(Map<String, dynamic> r) {
+    final priority = r['priority'] as int;
+    final recurrence = r['recurrence'] as String?;
+    return TasksCompanion(
+      syncId: Value(r['syncId'] as String),
+      title: Value(r['title'] as String),
+      notes: Value(r['notes'] as String?),
+      priority: Value(
+        TaskPriority.values[priority.clamp(0, TaskPriority.values.length - 1)],
+      ),
+      dueAt: Value(_date(r['dueAt'])),
+      dueHasTime: Value(r['dueHasTime'] as bool),
+      estimatedPomodoros: Value(r['estimatedPomodoros'] as int),
+      completedPomodoros: Value(r['completedPomodoros'] as int),
+      recurrence: Value(
+        recurrence == null ? null : Recurrence.decode(recurrence),
+      ),
+      completedAt: Value(_date(r['completedAt'])),
+      createdAt: Value(_date(r['createdAt'])!),
+      updatedAt: Value(_date(r['updatedAt'])!),
+    );
+  }
+
+  static Map<String, dynamic> _eventJson(Event e, List<int> skipped) => {
+    'syncId': e.syncId,
+    'title': e.title,
+    'notes': e.notes,
+    'startAt': _ms(e.startAt),
+    'durationMinutes': e.durationMinutes,
+    'allDay': e.allDay,
+    'color': e.color,
+    'recurrence': e.recurrence?.encode(),
+    'skipped': [...skipped]..sort(),
+    'createdAt': _ms(e.createdAt),
+    'updatedAt': _ms(e.updatedAt),
+  };
+
+  static EventsCompanion _eventCompanion(Map<String, dynamic> r) {
+    final recurrence = r['recurrence'] as String?;
+    return EventsCompanion(
+      syncId: Value(r['syncId'] as String),
+      title: Value(r['title'] as String),
+      notes: Value(r['notes'] as String?),
+      startAt: Value(_date(r['startAt'])!),
+      durationMinutes: Value(r['durationMinutes'] as int),
+      allDay: Value(r['allDay'] as bool),
+      color: Value(r['color'] as int),
+      recurrence: Value(
+        recurrence == null ? null : Recurrence.decode(recurrence),
+      ),
+      createdAt: Value(_date(r['createdAt'])!),
+      updatedAt: Value(_date(r['updatedAt'])!),
+    );
+  }
+
+  static String _defaultDeviceName() {
+    final os = switch (Platform.operatingSystem) {
+      'android' => 'Android',
+      'windows' => 'Windows',
+      'linux' => 'Linux',
+      'macos' => 'macOS',
+      'ios' => 'iPhone',
+      final other => other,
+    };
+    try {
+      return '$os (${Platform.localHostname})';
+    } on Object {
+      return os;
+    }
+  }
+}
+
+/// Uma versão de um item: a linha (como JSON) ou uma marca de apagado.
+class _Version {
+  _Version.row(Map<String, dynamic> this.record)
+    : syncId = record['syncId'] as String,
+      stamp = DateTime.fromMillisecondsSinceEpoch(record['updatedAt'] as int),
+      deleted = false,
+      _encoded = jsonEncode(record);
+
+  _Version.deleted(this.syncId, this.stamp)
+    : record = null,
+      deleted = true,
+      _encoded = '';
+
+  final String syncId;
+  final DateTime stamp;
+  final bool deleted;
+  final Map<String, dynamic>? record;
+  final String _encoded;
+
+  /// Mais recente vence. Empate: apagado vence; entre duas edições, um
+  /// critério fixo (o texto) para todos os aparelhos chegarem ao mesmo.
+  bool beats(_Version other) {
+    final c = stamp.compareTo(other.stamp);
+    if (c != 0) return c > 0;
+    if (deleted != other.deleted) return deleted;
+    if (deleted) return false;
+    return _encoded.compareTo(other._encoded) > 0;
+  }
+}
+
+class _Local {
+  _Local({
+    required this.tasks,
+    required this.events,
+    required this.tombstones,
+    required this.tombstoneKinds,
+  });
+
+  final Map<String, _Version> tasks;
+  final Map<String, _Version> events;
+  final Map<String, _Version> tombstones;
+  final Map<String, String> tombstoneKinds;
+}
+
+class _Tomb {
+  _Tomb(this.syncId, this.kind, this.deletedAt);
+  final String syncId;
+  final String kind;
+  final DateTime deletedAt;
+}
+
+/// Conteúdo do arquivo de outro aparelho.
+class _Snapshot {
+  _Snapshot({
+    required this.format,
+    required this.deviceId,
+    required this.deviceName,
+    required this.tasks,
+    required this.events,
+    required this.tombstones,
+  });
+
+  factory _Snapshot.fromJson(Map<String, dynamic> json) {
+    final device = json['aparelho'] as Map<String, dynamic>;
+    List<Map<String, dynamic>> list(String key) =>
+        ((json[key] as List?) ?? const []).cast<Map<String, dynamic>>();
+    return _Snapshot(
+      format: json['formato'] as int,
+      deviceId: device['id'] as String,
+      deviceName: device['nome'] as String,
+      tasks: list('tasks'),
+      events: list('eventos'),
+      tombstones: [
+        for (final t in list('apagados'))
+          _Tomb(
+            t['syncId'] as String,
+            t['tipo'] as String,
+            DateTime.fromMillisecondsSinceEpoch(t['em'] as int),
+          ),
+      ],
+    );
+  }
+
+  final int format;
+  final String deviceId;
+  final String deviceName;
+  final List<Map<String, dynamic>> tasks;
+  final List<Map<String, dynamic>> events;
+  final List<_Tomb> tombstones;
+}

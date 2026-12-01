@@ -225,24 +225,25 @@ class AgendaRepository {
   }) async {
     final rule = event.recurrence;
     if (rule == null || occurrence == null || scope == DeleteScope.all) {
-      await (_db.delete(_db.events)..where((e) => e.id.equals(event.id))).go();
+      await _deleteRow(event);
       return;
     }
     final day = dayOf(occurrence);
     switch (scope) {
       case DeleteScope.thisOne:
-        await _db
-            .into(_db.eventExceptions)
-            .insert(
-              EventExceptionsCompanion.insert(eventId: event.id, day: day),
-              mode: InsertMode.insertOrIgnore,
-            );
+        await _db.transaction(() async {
+          await _db
+              .into(_db.eventExceptions)
+              .insert(
+                EventExceptionsCompanion.insert(eventId: event.id, day: day),
+                mode: InsertMode.insertOrIgnore,
+              );
+          await _touch(event.id);
+        });
       case DeleteScope.thisAndFollowing:
         if (!day.isAfter(dayOf(event.startAt))) {
           // Escolheu a primeira: é o mesmo que apagar tudo.
-          await (_db.delete(
-            _db.events,
-          )..where((e) => e.id.equals(event.id))).go();
+          await _deleteRow(event);
           return;
         }
         final until = DateTime(day.year, day.month, day.day - 1);
@@ -254,16 +255,45 @@ class AgendaRepository {
     }
   }
 
+  /// Apaga o evento e deixa a marca de apagado para a sincronização.
+  Future<void> _deleteRow(Event event) => _db.transaction(() async {
+    final now = _clock();
+    await (_db.delete(_db.events)..where((e) => e.id.equals(event.id))).go();
+    await _db.markDeleted(
+      event.syncId,
+      'event',
+      event.updatedAt.isAfter(now) ? event.updatedAt : now,
+    );
+  });
+
+  /// Os dias pulados viajam junto com o evento na sincronização, então
+  /// mudar um deles conta como mudar o evento.
+  Future<void> _touch(int eventId) =>
+      (_db.update(_db.events)..where((e) => e.id.equals(eventId))).write(
+        EventsCompanion(updatedAt: Value(_clock())),
+      );
+
   /// Recoloca um evento apagado (para o "Desfazer").
-  Future<void> restoreEvent(Event event) =>
-      _db.into(_db.events).insert(event, mode: InsertMode.insertOrReplace);
+  Future<void> restoreEvent(Event event) => _db.transaction(() async {
+    final stamp = await _db.unmarkDeleted(event.syncId, _clock());
+    await _db
+        .into(_db.events)
+        .insert(
+          event.copyWith(updatedAt: stamp),
+          mode: InsertMode.insertOrReplace,
+        );
+  });
 
   /// Desfaz um "só este".
   Future<void> unskip(int eventId, DateTime occurrence) =>
-      (_db.delete(_db.eventExceptions)..where(
-            (x) => x.eventId.equals(eventId) & x.day.equals(dayOf(occurrence)),
-          ))
-          .go();
+      _db.transaction(() async {
+        await (_db.delete(_db.eventExceptions)..where(
+              (x) =>
+                  x.eventId.equals(eventId) & x.day.equals(dayOf(occurrence)),
+            ))
+            .go();
+        await _touch(eventId);
+      });
 
   static String? _blankToNull(String? s) =>
       (s == null || s.trim().isEmpty) ? null : s.trim();
