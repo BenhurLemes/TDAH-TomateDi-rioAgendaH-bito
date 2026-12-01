@@ -12,6 +12,7 @@ interface, comentários e mensagens em pt-BR.
 - Material vem de `package:material_ui/material_ui.dart` (não `package:flutter/material.dart`).
 - Banco local com drift (SQLite). Telas só acessam dados por repositórios em `lib/data/`.
 - Cada função do app vive em `lib/features/<nome>/`.
+- Visual: tema único escuro (azul quase preto, texto sem branco puro) em `lib/ui/app_theme.dart` (`AppColors`, escala `Space` 4/8/12/16/24/32, `Radii`, `buildAppTheme`). Telas usam as cores do `ColorScheme` e os tokens, nada de cor solta; componentes comuns (`EmptyState`, `SectionLabel`, `DeleteSwipeBackground`) em `lib/ui/widgets.dart`. Listas em cartões arredondados.
 - Ao mudar o schema: aumente `schemaVersion` e escreva a migração em `AppDatabase.migration`. Nunca apague dados do usuário.
 - Repositórios recebem `clock` para testes com data fixa; testes usam `NativeDatabase.memory()`.
 - Repetição (rotina) é `Recurrence` em `lib/data/recurrence.dart`, salva como texto. Eventos repetidos geram ocorrências na hora de mostrar (nada é duplicado no banco); "apagar só este dia" vai em `EventExceptions`. Task de rotina: ao concluir, nasce uma task nova na próxima data (`repeatedFromId` aponta para a anterior).

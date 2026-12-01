@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../data/database.dart';
 import '../../data/pomodoro_repository.dart';
 import '../../data/task_repository.dart';
+import '../../ui/app_theme.dart';
 import 'pomodoro_controller.dart';
 
 /// "12:05" a partir de uma duração (arredonda para cima: 0,4 s mostra 0:01).
@@ -38,7 +39,7 @@ class PomodoroPage extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 480),
             child: ListView(
-              padding: const EdgeInsets.all(24),
+              padding: const EdgeInsets.all(Space.xl),
               children: [
                 _Dial(controller: controller),
                 const SizedBox(height: 16),
@@ -76,15 +77,26 @@ class _Dial extends StatelessWidget {
 
     return Center(
       child: SizedBox.square(
-        dimension: 240,
+        dimension: 260,
         child: Stack(
           fit: StackFit.expand,
           children: [
+            // Fundo do mostrador: um disco um pouco mais claro que a tela.
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: scheme.surfaceContainer,
+                ),
+              ),
+            ),
             CircularProgressIndicator(
               value: progress,
               strokeWidth: 10,
+              strokeCap: StrokeCap.round,
               color: color,
-              backgroundColor: color.withValues(alpha: 0.15),
+              backgroundColor: scheme.surfaceContainerHighest,
             ),
             Column(
               mainAxisAlignment: MainAxisAlignment.center,

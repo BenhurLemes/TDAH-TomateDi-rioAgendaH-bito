@@ -18,14 +18,17 @@ class TagPill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: dark ? 0.30 : 0.16),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withValues(alpha: 0.55)),
+        color: color.withValues(alpha: dark ? 0.20 : 0.16),
+        borderRadius: BorderRadius.circular(6),
       ),
       child: Text(
         tag.name,
         style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          color: dark ? null : Color.lerp(color, Colors.black, 0.35),
+          // Cor da tag clareada, para ler bem no fundo escuro.
+          color: dark
+              ? Color.lerp(color, Colors.white, 0.45)
+              : Color.lerp(color, Colors.black, 0.35),
+          fontWeight: FontWeight.w600,
         ),
       ),
     );

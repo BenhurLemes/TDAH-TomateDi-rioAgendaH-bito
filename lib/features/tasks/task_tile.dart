@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../ui/app_theme.dart';
+
 import '../../data/database.dart';
 import '../../data/tag_repository.dart';
 import '../pomodoro/pomodoro_scope.dart';
@@ -67,11 +69,20 @@ class TaskTile extends StatelessWidget {
           icon: Icons.timer_outlined,
           text: '${task.completedPomodoros}/${task.estimatedPomodoros}',
         ),
-      if (task.notes != null) const _Chip(icon: Icons.notes, text: ''),
+      if (task.notes != null) const _Chip(icon: Icons.notes_rounded, text: ''),
     ];
 
-    return ListTile(
+    final tile = ListTile(
       onTap: onTap,
+      contentPadding: const EdgeInsets.fromLTRB(
+        Space.xs,
+        Space.xs,
+        Space.sm,
+        Space.xs,
+      ),
+      minVerticalPadding: Space.sm,
+      minLeadingWidth: 0,
+      horizontalTitleGap: Space.xs,
       leading: Checkbox(
         value: done,
         onChanged: (v) => onToggle(v ?? false),
@@ -91,7 +102,14 @@ class TaskTile extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (details.isNotEmpty)
-            Wrap(spacing: 12, runSpacing: 4, children: details),
+            Padding(
+              padding: const EdgeInsets.only(top: Space.xs),
+              child: Wrap(
+                spacing: Space.md,
+                runSpacing: Space.xs,
+                children: details,
+              ),
+            ),
           TagPills(target: TagTarget.task, itemId: task.id),
         ],
       ),
@@ -108,7 +126,7 @@ class TaskTile extends StatelessWidget {
             if (pomodoro != null)
               IconButton(
                 tooltip: 'Focar nesta task',
-                icon: const Icon(Icons.play_circle_outline),
+                icon: Icon(Icons.play_circle_outline, color: scheme.primary),
                 onPressed: () => pomodoro.focusOn(task),
               ),
           ],
@@ -119,6 +137,25 @@ class TaskTile extends StatelessWidget {
               onPressed: onExpand,
             ),
         ],
+      ),
+    );
+
+    // Cartão com uma faixa à esquerda: vermelho suave se a prioridade é
+    // alta, azul se é uma subtask aberta embaixo da mãe.
+    final accent = !done && task.priority == TaskPriority.alta
+        ? scheme.error
+        : null;
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      color: done ? scheme.surfaceContainerLow : null,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: accent == null
+              ? null
+              : Border(left: BorderSide(color: accent, width: 4)),
+        ),
+        child: tile,
       ),
     );
   }
@@ -140,7 +177,10 @@ class _Chip extends StatelessWidget {
         Icon(icon, size: 14, color: c),
         if (text.isNotEmpty) ...[
           const SizedBox(width: 4),
-          Text(text, style: TextStyle(color: c, fontSize: 12)),
+          Text(
+            text,
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(color: c),
+          ),
         ],
       ],
     );

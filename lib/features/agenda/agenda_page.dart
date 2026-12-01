@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/agenda_repository.dart';
 import '../tasks/task_editor_sheet.dart';
+import '../../ui/app_theme.dart';
+import '../../ui/widgets.dart';
 import 'agenda_item_tile.dart';
 import 'event_editor_sheet.dart';
 
@@ -175,6 +177,7 @@ class _AgendaPageState extends State<AgendaPage> {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
+        heroTag: null,
         onPressed: _newEvent,
         icon: const Icon(Icons.add),
         label: const Text('Evento'),
@@ -242,12 +245,23 @@ class _AgendaPageState extends State<AgendaPage> {
     return LayoutBuilder(
       builder: (context, c) {
         // Tela larga (desktop): grade à esquerda, dia à direita.
+        final card = Card(
+          margin: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.md),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              Space.sm,
+              Space.md,
+              Space.sm,
+              Space.sm,
+            ),
+            child: grid,
+          ),
+        );
         if (c.maxWidth >= 840) {
           return Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(flex: 3, child: grid),
-              const VerticalDivider(width: 1),
+              Expanded(flex: 3, child: card),
               Expanded(flex: 2, child: day),
             ],
           );
@@ -256,10 +270,9 @@ class _AgendaPageState extends State<AgendaPage> {
           children: [
             // A grade ocupa no máximo metade da altura no celular.
             ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: c.maxHeight * 0.55),
-              child: grid,
+              constraints: BoxConstraints(maxHeight: c.maxHeight * 0.52),
+              child: card,
             ),
-            const Divider(height: 1),
             Expanded(child: day),
           ],
         );
@@ -290,7 +303,7 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final isMonth = view == AgendaView.mes;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 0, 12, 4),
+      padding: const EdgeInsets.fromLTRB(Space.sm, 0, Space.lg, Space.md),
       child: Row(
         children: [
           IconButton(
@@ -304,6 +317,7 @@ class _Header extends StatelessWidget {
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.titleMedium,
               overflow: TextOverflow.ellipsis,
+              maxLines: 1,
             ),
           ),
           IconButton(
@@ -351,7 +365,7 @@ class _MonthGrid extends StatelessWidget {
     final theme = Theme.of(context);
     final names = MaterialLocalizations.of(context).narrowWeekdays;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8),
+      padding: EdgeInsets.zero,
       child: Column(
         children: [
           Row(
@@ -363,13 +377,14 @@ class _MonthGrid extends StatelessWidget {
                       names[(firstWeekday + i) % 7],
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
                 ),
             ],
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: Space.sm),
           Expanded(
             child: Column(
               children: [
@@ -400,11 +415,14 @@ class _MonthGrid extends StatelessWidget {
     final isToday = d == today;
     final isSelected = d == selected;
 
-    final numberColor = isToday
+    // Dia escolhido: círculo azul cheio. Hoje: anel azul.
+    final numberColor = isSelected
         ? scheme.onPrimary
+        : isToday
+        ? scheme.primary
         : inMonth
         ? scheme.onSurface
-        : scheme.onSurfaceVariant.withValues(alpha: 0.5);
+        : scheme.onSurfaceVariant.withValues(alpha: 0.45);
 
     return Semantics(
       button: true,
@@ -414,36 +432,50 @@ class _MonthGrid extends StatelessWidget {
           '${items.length} ${items.length == 1 ? 'item' : 'itens'}',
       excludeSemantics: true,
       child: InkWell(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(Radii.sm),
         onTap: () => onSelect(d),
         child: Container(
           margin: const EdgeInsets.all(1),
           decoration: BoxDecoration(
-            color: isSelected ? scheme.secondaryContainer : null,
-            borderRadius: BorderRadius.circular(8),
+            // Em tela larga a célula inteira ganha um fundo suave.
+            color: isSelected
+                ? scheme.primaryContainer.withValues(alpha: 0.35)
+                : null,
+            borderRadius: BorderRadius.circular(Radii.sm),
           ),
           child: LayoutBuilder(
             builder: (context, c) {
               // Cabe texto? Em telas grandes mostra os títulos; senão, pontos.
-              final showTitles = c.maxHeight >= 64 && c.maxWidth >= 72;
+              final showTitles = c.maxHeight >= 68 && c.maxWidth >= 72;
               return Column(
                 children: [
                   const SizedBox(height: 2),
                   Container(
-                    width: 24,
-                    height: 24,
+                    width: 28,
+                    height: 28,
                     alignment: Alignment.center,
-                    decoration: isToday
+                    decoration: isSelected
                         ? BoxDecoration(
                             color: scheme.primary,
                             shape: BoxShape.circle,
                           )
+                        : isToday
+                        ? BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: scheme.primary,
+                              width: 1.5,
+                            ),
+                          )
                         : null,
                     child: Text(
                       '${d.day}',
-                      style: theme.textTheme.bodySmall?.copyWith(
+                      style: theme.textTheme.bodyMedium?.copyWith(
                         color: numberColor,
-                        fontWeight: isToday ? FontWeight.bold : null,
+                        fontWeight: isToday || isSelected
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                        height: 1,
                       ),
                     ),
                   ),
@@ -464,16 +496,16 @@ class _MonthGrid extends StatelessWidget {
 
   Widget _dots(BuildContext context, List<AgendaItem> items) {
     return Padding(
-      padding: const EdgeInsets.only(top: 2),
+      padding: const EdgeInsets.only(top: 3),
       child: Wrap(
         alignment: WrapAlignment.center,
-        spacing: 2,
+        spacing: 3,
         runSpacing: 2,
         children: [
           for (final item in items.take(4))
             Container(
-              width: 6,
-              height: 6,
+              width: 5,
+              height: 5,
               decoration: BoxDecoration(
                 color: itemColor(context, item),
                 shape: BoxShape.circle,
@@ -485,7 +517,7 @@ class _MonthGrid extends StatelessWidget {
   }
 
   Widget _titles(BuildContext context, List<AgendaItem> items, double h) {
-    final fit = ((h - 30) / 16).floor().clamp(1, 6);
+    final fit = ((h - 34) / 16).floor().clamp(1, 6);
     final shown = items.length > fit ? fit - 1 : items.length;
     final style = Theme.of(context).textTheme.labelSmall;
     return Padding(
@@ -499,8 +531,8 @@ class _MonthGrid extends StatelessWidget {
               margin: const EdgeInsets.only(top: 1),
               padding: const EdgeInsets.symmetric(horizontal: 3),
               decoration: BoxDecoration(
-                color: itemColor(context, item).withValues(alpha: 0.18),
-                borderRadius: BorderRadius.circular(3),
+                color: itemColor(context, item).withValues(alpha: 0.22),
+                borderRadius: BorderRadius.circular(4),
               ),
               child: Text(
                 item.title,
@@ -540,19 +572,38 @@ class _DayPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final n = items.length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
+          padding: const EdgeInsets.fromLTRB(
+            Space.lg + 4,
+            Space.xs,
+            Space.sm,
+            Space.sm,
+          ),
           child: Row(
             children: [
               Expanded(
-                child: Text(
-                  _capitalize(
-                    DateFormat("EEEE, d 'de' MMMM", 'pt_BR').format(day),
-                  ),
-                  style: theme.textTheme.titleSmall,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _capitalize(
+                        DateFormat("EEEE, d 'de' MMMM", 'pt_BR').format(day),
+                      ),
+                      style: theme.textTheme.titleMedium,
+                    ),
+                    Text(
+                      n == 0
+                          ? 'Nada marcado'
+                          : '$n ${n == 1 ? 'item' : 'itens'}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ),
               ),
               TextButton.icon(
@@ -565,14 +616,12 @@ class _DayPanel extends StatelessWidget {
         ),
         Expanded(
           child: items.isEmpty
-              ? Center(
-                  child: Text(
-                    'Dia livre.',
-                    style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
-                  ),
+              ? const EmptyState(
+                  icon: Icons.wb_sunny_outlined,
+                  title: 'Dia livre.',
                 )
               : ListView(
-                  padding: const EdgeInsets.only(bottom: 88),
+                  padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, 88),
                   children: [
                     for (final item in items)
                       AgendaItemTile(
@@ -615,7 +664,7 @@ class _WeekList extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     return ListView(
-      padding: const EdgeInsets.only(bottom: 88),
+      padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, 88),
       children: [
         for (var i = 0; i < 7; i++)
           Builder(
@@ -623,33 +672,75 @@ class _WeekList extends StatelessWidget {
               final d = DateTime(start.year, start.month, start.day + i);
               final items = byDay[d] ?? const <AgendaItem>[];
               final isToday = d == today;
+              final isSelected = d == selected;
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   InkWell(
+                    borderRadius: BorderRadius.circular(Radii.md),
                     onTap: () => onSelect(d),
-                    child: Container(
-                      color: d == selected ? scheme.secondaryContainer : null,
-                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-                      child: Text(
-                        _capitalize(
-                              DateFormat("EEEE, d/M", 'pt_BR').format(d),
-                            ) +
-                            (isToday ? ' · hoje' : ''),
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          color: isToday ? scheme.primary : null,
-                        ),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        Space.xs,
+                        Space.md,
+                        Space.xs,
+                        Space.sm,
+                      ),
+                      child: Row(
+                        children: [
+                          // Número do dia num círculo, como na grade do mês.
+                          Container(
+                            width: 36,
+                            height: 36,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: isSelected
+                                  ? scheme.primary
+                                  : scheme.surfaceContainerHigh,
+                              border: isToday && !isSelected
+                                  ? Border.all(
+                                      color: scheme.primary,
+                                      width: 1.5,
+                                    )
+                                  : null,
+                            ),
+                            child: Text(
+                              '${d.day}',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                color: isSelected
+                                    ? scheme.onPrimary
+                                    : isToday
+                                    ? scheme.primary
+                                    : null,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: Space.md),
+                          Expanded(
+                            child: Text(
+                              _capitalize(
+                                    DateFormat('EEEE', 'pt_BR').format(d),
+                                  ) +
+                                  (isToday ? ' · hoje' : ''),
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                color: isToday ? scheme.primary : null,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            items.isEmpty
+                                ? 'livre'
+                                : '${items.length} '
+                                      '${items.length == 1 ? 'item' : 'itens'}',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                  if (items.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
-                      child: Text(
-                        '—',
-                        style: TextStyle(color: scheme.onSurfaceVariant),
-                      ),
-                    ),
                   for (final item in items)
                     AgendaItemTile(
                       item: item,
@@ -658,7 +749,6 @@ class _WeekList extends StatelessWidget {
                           ? (v) => onToggle(item, v)
                           : null,
                     ),
-                  const Divider(height: 1),
                 ],
               );
             },

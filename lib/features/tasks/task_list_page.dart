@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/database.dart';
 import '../../data/task_repository.dart';
+import '../../ui/app_theme.dart';
+import '../../ui/widgets.dart';
 import 'task_editor_sheet.dart';
 import 'task_tile.dart';
 
@@ -133,7 +135,12 @@ class _TaskListViewState extends State<_TaskListView>
         final items = snap.data!;
         if (items.isEmpty) return _EmptyState(filter: widget.filter);
         return ListView.builder(
-          padding: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.fromLTRB(
+            Space.lg,
+            Space.md,
+            Space.lg,
+            Space.sm,
+          ),
           itemCount: items.length,
           itemBuilder: (context, i) => _TaskBranch(
             key: ValueKey(items[i].task.id),
@@ -196,15 +203,13 @@ class _TaskBranchState extends State<_TaskBranch> {
     final tile = Dismissible(
       key: ValueKey(task.id),
       direction: DismissDirection.endToStart,
-      background: Container(
-        color: Theme.of(context).colorScheme.errorContainer,
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.symmetric(horizontal: 24),
-        child: const Icon(Icons.delete_outline),
-      ),
+      background: const DeleteSwipeBackground(),
       onDismissed: (_) => widget.onDelete(task),
       child: Padding(
-        padding: EdgeInsets.only(left: 24.0 * widget.depth),
+        padding: EdgeInsets.only(
+          left: Space.xl * widget.depth,
+          bottom: Space.sm,
+        ),
         child: TaskTile(
           task: task,
           // Dentro da mãe não precisa repetir o nome dela.
@@ -253,26 +258,25 @@ class _EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (icon, text) = switch (filter) {
-      TaskFilter.hoje => (Icons.wb_sunny_outlined, 'Nada para hoje. Respira!'),
+    final (icon, title, message) = switch (filter) {
+      TaskFilter.hoje => (
+        Icons.wb_sunny_outlined,
+        'Nada para hoje. Respira!',
+        'Escreva embaixo para anotar algo para hoje.',
+      ),
       TaskFilter.proximas => (
         Icons.upcoming_outlined,
         'Nenhuma task agendada.',
+        'Tasks com data aparecem aqui e na agenda.',
       ),
-      TaskFilter.pendentes => (Icons.inbox_outlined, 'Nenhuma task pendente.'),
-      TaskFilter.concluidas => (Icons.done_all, 'Nada concluído ainda.'),
+      TaskFilter.pendentes => (
+        Icons.inbox_outlined,
+        'Nenhuma task pendente.',
+        null,
+      ),
+      TaskFilter.concluidas => (Icons.done_all, 'Nada concluído ainda.', null),
     };
-    final color = Theme.of(context).colorScheme.onSurfaceVariant;
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 48, color: color),
-          const SizedBox(height: 12),
-          Text(text, style: TextStyle(color: color)),
-        ],
-      ),
-    );
+    return EmptyState(icon: icon, title: title, message: message);
   }
 }
 
@@ -324,34 +328,45 @@ class _QuickAddBarState extends State<_QuickAddBar> {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-        child: Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _controller,
-                focusNode: _focus,
-                textCapitalization: TextCapitalization.sentences,
-                textInputAction: TextInputAction.done,
-                decoration: const InputDecoration(
-                  hintText: 'Adicionar task…',
-                  prefixIcon: Icon(Icons.add),
-                  border: OutlineInputBorder(),
-                  isDense: true,
+    final scheme = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        border: Border(top: BorderSide(color: scheme.outlineVariant)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            Space.lg,
+            Space.md,
+            Space.md,
+            Space.md,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _controller,
+                  focusNode: _focus,
+                  textCapitalization: TextCapitalization.sentences,
+                  textInputAction: TextInputAction.done,
+                  decoration: InputDecoration(
+                    hintText: 'Adicionar task…',
+                    prefixIcon: Icon(Icons.add, color: scheme.primary),
+                    isDense: true,
+                  ),
+                  onSubmitted: (_) => _add(),
                 ),
-                onSubmitted: (_) => _add(),
               ),
-            ),
-            const SizedBox(width: 4),
-            IconButton(
-              tooltip: 'Mais detalhes',
-              onPressed: _openEditor,
-              icon: const Icon(Icons.tune),
-            ),
-          ],
+              const SizedBox(width: Space.sm),
+              IconButton.filledTonal(
+                tooltip: 'Mais detalhes',
+                onPressed: _openEditor,
+                icon: const Icon(Icons.tune),
+              ),
+            ],
+          ),
         ),
       ),
     );
