@@ -135,8 +135,17 @@ class Device {
   late final SyncRepository sync;
   DateTime now = DateTime(2026, 12, 1, 10);
 
-  Future<void> signIn({String email = 'eu@exemplo.com', String pass = '123'}) =>
-      cloud.signIn(url: url, apiKey: apiKey, email: email, password: pass);
+  Future<void> signIn({
+    String email = 'eu@exemplo.com',
+    String pass = '123',
+    bool remember = true,
+  }) => cloud.signIn(
+    url: url,
+    apiKey: apiKey,
+    email: email,
+    password: pass,
+    remember: remember,
+  );
 
   void tick([int seconds = 5]) => now = now.add(Duration(seconds: seconds));
 
@@ -240,23 +249,26 @@ void main() {
     expect(await a.cloud.signedIn(), isTrue);
   });
 
-  test('sessão revogada pede para entrar de novo', () async {
-    await a.signIn();
-    await a.sync.syncNow();
-    server.revokeAll();
-    a.now = a.now.add(const Duration(hours: 2));
-    await expectLater(
-      a.sync.syncNow(),
-      throwsA(
-        isA<SyncException>().having(
-          (e) => e.message,
-          'mensagem',
-          contains('Entre na conta de novo'),
+  test(
+    'sessão revogada sem "manter conectado" pede para entrar de novo',
+    () async {
+      await a.signIn(remember: false);
+      await a.sync.syncNow();
+      server.revokeAll();
+      a.now = a.now.add(const Duration(hours: 2));
+      await expectLater(
+        a.sync.syncNow(),
+        throwsA(
+          isA<SyncException>().having(
+            (e) => e.message,
+            'mensagem',
+            contains('Entre na conta de novo'),
+          ),
         ),
-      ),
-    );
-    expect(await a.cloud.signedIn(), isFalse);
-  });
+      );
+      expect(await a.cloud.signedIn(), isFalse);
+    },
+  );
 
   test('sem a tabela, explica que falta rodar o SQL', () async {
     server.tableExists = false;
@@ -278,5 +290,48 @@ void main() {
       CloudAccount.normalizeUrl(' teste.supabase.co/ '),
       'https://teste.supabase.co',
     );
+  });
+
+  test('manter conectado: ao reabrir o app continua na conta', () async {
+    await a.signIn();
+    // "Reabre o app": conta nova sobre o mesmo banco.
+    final reopened = CloudAccount(a.db, client: server.client);
+    expect(await reopened.signedIn(), isTrue);
+    expect(await reopened.email(), 'eu@exemplo.com');
+    final saved = await reopened.savedLogin();
+    expect(saved.url, url);
+    expect(saved.apiKey, apiKey);
+    expect(saved.remember, isTrue);
+  });
+
+  test(
+    'sem manter conectado: ao reabrir sai, mas lembra endereço e e-mail',
+    () async {
+      await a.signIn(remember: false);
+      expect(await a.cloud.signedIn(), isTrue);
+      final reopened = CloudAccount(a.db, client: server.client);
+      expect(await reopened.signedIn(), isFalse);
+      final saved = await reopened.savedLogin();
+      expect(saved.email, 'eu@exemplo.com');
+      expect(saved.url, url);
+      expect(saved.remember, isFalse);
+    },
+  );
+
+  test('manter conectado: sessão revogada entra de novo sozinho', () async {
+    await a.signIn();
+    await a.sync.syncNow();
+    server.revokeAll();
+    a.now = a.now.add(const Duration(hours: 2));
+    await a.tasks.add(title: 'depois');
+    await a.sync.syncNow();
+    expect(await a.cloud.signedIn(), isTrue);
+  });
+
+  test('sair apaga a senha salva', () async {
+    await a.signIn();
+    await a.cloud.signOut();
+    expect(await a.db.getSetting('nuvem.senha'), isNull);
+    expect((await a.cloud.savedLogin()).email, 'eu@exemplo.com');
   });
 }

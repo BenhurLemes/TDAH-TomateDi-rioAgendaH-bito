@@ -157,17 +157,23 @@ class _CloudSignInPageState extends State<CloudSignInPage> {
   final _password = TextEditingController();
   bool _busy = false;
   bool _showPassword = false;
+  bool _remember = true;
   String? _error;
 
   @override
   void initState() {
     super.initState();
-    // Preenche o que já foi usado antes (endereço e chave).
-    widget.controller.repo.cloud?.savedProject().then((saved) {
+    // Preenche o que já foi usado antes (endereço, chave e e-mail).
+    widget.controller.repo.cloud?.savedLogin().then((saved) {
       if (!mounted) return;
-      final (url, key) = saved;
-      if (_url.text.isEmpty && url != null) _url.text = url;
-      if (_key.text.isEmpty && key != null) _key.text = key;
+      if (_url.text.isEmpty && saved.url != null) _url.text = saved.url!;
+      if (_key.text.isEmpty && saved.apiKey != null) {
+        _key.text = saved.apiKey!;
+      }
+      if (_email.text.isEmpty && saved.email != null) {
+        _email.text = saved.email!;
+      }
+      setState(() => _remember = saved.remember);
     });
   }
 
@@ -198,6 +204,7 @@ class _CloudSignInPageState extends State<CloudSignInPage> {
         apiKey: _key.text,
         email: _email.text,
         password: _password.text,
+        remember: _remember,
       );
       if (mounted) Navigator.of(context).pop();
     } on SyncException catch (e) {
@@ -219,8 +226,7 @@ class _CloudSignInPageState extends State<CloudSignInPage> {
         children: [
           Text(
             'Use o endereço e a chave pública do seu projeto Supabase e o '
-            'usuário criado em "Authentication > Users". A senha não fica '
-            'salva no aparelho.',
+            'usuário criado em "Authentication > Users".',
             style: theme.textTheme.bodyMedium?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
@@ -265,6 +271,18 @@ class _CloudSignInPageState extends State<CloudSignInPage> {
                   _showPassword ? Icons.visibility_off : Icons.visibility,
                 ),
               ),
+            ),
+          ),
+          const SizedBox(height: Space.sm),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            value: _remember,
+            onChanged: (v) => setState(() => _remember = v ?? true),
+            title: const Text('Manter conectado'),
+            subtitle: const Text(
+              'Salva tudo neste aparelho, inclusive a senha, e entra sozinho '
+              'ao abrir o app. Desmarcado, a conta sai ao fechar o app.',
             ),
           ),
           if (_error case final error?) ...[

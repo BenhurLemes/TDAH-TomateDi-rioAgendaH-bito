@@ -66,6 +66,8 @@ class CloudAccount implements SyncTransport {
   static const _emailKey = 'nuvem.email';
   static const _userKey = 'nuvem.usuario';
   static const _refreshKey = 'nuvem.refresh';
+  static const _rememberKey = 'nuvem.lembrar';
+  static const _passwordKey = 'nuvem.senha';
   static const _timeout = Duration(seconds: 30);
 
   String? _accessToken;
@@ -81,11 +83,38 @@ class CloudAccount implements SyncTransport {
   String? _pendingSent;
 
   /// E-mail da conta conectada; nulo = fora da nuvem.
-  Future<String?> email() async => await _db.getSetting(_refreshKey) == null
-      ? null
-      : await _db.getSetting(_emailKey);
+  Future<String?> email() async =>
+      await _refresh() == null ? null : await _db.getSetting(_emailKey);
 
-  Future<bool> signedIn() async => await _db.getSetting(_refreshKey) != null;
+  Future<bool> signedIn() async => await _refresh() != null;
+
+  /// "Manter conectado" desligado: a sessão vale só enquanto o app está
+  /// aberto (o refresh token fica só na memória).
+  String? _memoryRefresh;
+
+  Future<bool> _remember() async => await _db.getSetting(_rememberKey) != '0';
+
+  Future<String?> _refresh() async =>
+      await _remember() ? _db.getSetting(_refreshKey) : _memoryRefresh;
+
+  Future<void> _setRefresh(String? token) async {
+    if (await _remember()) {
+      await _db.setSetting(_refreshKey, token);
+    } else {
+      _memoryRefresh = token;
+      await _db.setSetting(_refreshKey, null);
+    }
+  }
+
+  /// O que já foi usado para entrar (preenche a tela de entrar):
+  /// endereço, chave, e-mail e se é para manter conectado.
+  Future<({String? url, String? apiKey, String? email, bool remember})>
+  savedLogin() async => (
+    url: await _db.getSetting(_urlKey),
+    apiKey: await _db.getSetting(_apiKeyKey),
+    email: await _db.getSetting(_emailKey),
+    remember: await _remember(),
+  );
 
   /// Endereço e chave salvos (para preencher a tela de entrar de novo).
   Future<(String?, String?)> savedProject() async =>
@@ -105,11 +134,16 @@ class CloudAccount implements SyncTransport {
   }
 
   /// Entra na conta. Lança [SyncException] com a mensagem para a tela.
+  ///
+  /// Com [remember] ("Manter conectado"), tudo fica salvo neste aparelho,
+  /// inclusive a senha: se a sessão do Supabase vencer, o app entra de novo
+  /// sozinho. Sem ele, a sessão dura só até fechar o app.
   Future<void> signIn({
     required String url,
     required String apiKey,
     required String email,
     required String password,
+    bool remember = true,
   }) async {
     final base = normalizeUrl(url);
     final key = apiKey.trim();
@@ -119,11 +153,28 @@ class CloudAccount implements SyncTransport {
     if (key.isEmpty) {
       throw const SyncException('Cole a chave pública do projeto.');
     }
+    final body = await _passwordGrant(base, key, email.trim(), password);
+    await _db.setSetting(_urlKey, base);
+    await _db.setSetting(_apiKeyKey, key);
+    await _db.setSetting(_emailKey, email.trim());
+    await _db.setSetting(_rememberKey, remember ? '1' : '0');
+    await _db.setSetting(_passwordKey, remember ? password : null);
+    await _saveSession(body);
+    _seen.clear();
+    _lastSent = null;
+  }
+
+  Future<Map<String, dynamic>> _passwordGrant(
+    String base,
+    String key,
+    String email,
+    String password,
+  ) async {
     final res = await _send(
       () => _client.post(
         Uri.parse('$base/auth/v1/token?grant_type=password'),
         headers: _headers(key, null),
-        body: jsonEncode({'email': email.trim(), 'password': password}),
+        body: jsonEncode({'email': email, 'password': password}),
       ),
     );
     if (res.statusCode != 200) {
@@ -140,20 +191,17 @@ class CloudAccount implements SyncTransport {
         _ => 'O Supabase recusou a entrada (${res.statusCode}).',
       });
     }
-    final body = jsonDecode(res.body) as Map<String, dynamic>;
-    await _db.setSetting(_urlKey, base);
-    await _db.setSetting(_apiKeyKey, key);
-    await _db.setSetting(_emailKey, email.trim());
-    await _saveSession(body);
-    _seen.clear();
-    _lastSent = null;
+    return jsonDecode(res.body) as Map<String, dynamic>;
   }
 
-  /// Sai da conta (os dados continuam neste aparelho e na nuvem).
+  /// Sai da conta (os dados continuam neste aparelho e na nuvem). Endereço,
+  /// chave e e-mail continuam salvos para entrar de novo; a senha não.
   Future<void> signOut() async {
-    final refresh = await _db.getSetting(_refreshKey);
+    final refresh = await _refresh();
     final token = _accessToken;
+    _memoryRefresh = null;
     await _db.setSetting(_refreshKey, null);
+    await _db.setSetting(_passwordKey, null);
     await _db.setSetting(_userKey, null);
     _accessToken = null;
     _accessExpiresAt = null;
@@ -305,7 +353,7 @@ class CloudAccount implements SyncTransport {
         _clock().isBefore(expires.subtract(const Duration(minutes: 1)))) {
       return _accessToken!;
     }
-    final refresh = await _db.getSetting(_refreshKey);
+    final refresh = await _refresh();
     if (refresh == null) {
       throw const SyncException('Entre na conta da nuvem primeiro.');
     }
@@ -318,8 +366,21 @@ class CloudAccount implements SyncTransport {
     );
     if (res.statusCode != 200) {
       if (res.statusCode == 400 || res.statusCode == 401) {
-        // Sessão revogada ou vencida: precisa entrar de novo.
-        await _db.setSetting(_refreshKey, null);
+        // Sessão revogada ou vencida. Com "Manter conectado", entra de novo
+        // sozinho com a senha salva.
+        final email = await _db.getSetting(_emailKey);
+        final password = await _db.getSetting(_passwordKey);
+        if (email != null && password != null) {
+          try {
+            await _saveSession(
+              await _passwordGrant(base, key, email, password),
+            );
+            return _accessToken!;
+          } on SyncException {
+            // Senha trocada no Supabase: aí precisa entrar de novo.
+          }
+        }
+        await _setRefresh(null);
         throw const SyncException(
           'A sessão da nuvem expirou. Entre na conta de novo.',
         );
@@ -335,7 +396,7 @@ class CloudAccount implements SyncTransport {
     _accessExpiresAt = _clock().add(
       Duration(seconds: (body['expires_in'] as num?)?.toInt() ?? 3600),
     );
-    await _db.setSetting(_refreshKey, body['refresh_token'] as String);
+    await _setRefresh(body['refresh_token'] as String);
     final user = body['user'];
     if (user is Map && user['id'] is String) {
       await _db.setSetting(_userKey, user['id'] as String);
