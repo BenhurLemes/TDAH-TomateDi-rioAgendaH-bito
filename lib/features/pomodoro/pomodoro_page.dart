@@ -4,6 +4,7 @@ import '../../data/database.dart';
 import '../../data/pomodoro_repository.dart';
 import '../../data/task_repository.dart';
 import '../../ui/app_theme.dart';
+import '../../ui/widgets.dart';
 import 'pomodoro_controller.dart';
 
 /// "12:05" a partir de uma duração (arredonda para cima: 0,4 s mostra 0:01).
@@ -255,7 +256,7 @@ class _TaskCard extends StatelessWidget {
     controller.selectTask(null);
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(
-      SnackBar(
+      timedSnackBar(
         content: const Text('Task concluída! 🎉 Escolha a próxima.'),
         action: SnackBarAction(
           label: 'Desfazer',

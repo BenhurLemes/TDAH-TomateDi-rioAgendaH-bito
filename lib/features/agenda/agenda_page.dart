@@ -94,7 +94,7 @@ class _AgendaPageState extends State<AgendaPage> {
     final messenger = ScaffoldMessenger.of(context);
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(
-      SnackBar(
+      timedSnackBar(
         content: Text(message),
         action: SnackBarAction(label: 'Desfazer', onPressed: undo),
       ),

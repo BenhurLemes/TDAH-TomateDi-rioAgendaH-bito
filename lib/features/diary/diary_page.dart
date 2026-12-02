@@ -65,7 +65,7 @@ class _DiaryPageState extends State<DiaryPage> {
     final messenger = ScaffoldMessenger.of(context);
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(
-      SnackBar(
+      timedSnackBar(
         content: const Text('Entrada apagada'),
         action: SnackBarAction(
           label: 'Desfazer',

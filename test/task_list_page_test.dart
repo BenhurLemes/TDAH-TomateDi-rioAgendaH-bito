@@ -55,6 +55,12 @@ void main() {
     expect(find.text('Feito! 🎉'), findsOneWidget);
     expect(find.text('Nada para hoje. Respira!'), findsOneWidget);
 
+    // O aviso com "Desfazer" some sozinho depois de alguns segundos.
+    await tester.pump(const Duration(seconds: 1)); // termina de entrar
+    await tester.pump(const Duration(seconds: 4)); // tempo na tela
+    await tester.pumpAndSettle(); // animação de saída
+    expect(find.text('Feito! 🎉'), findsNothing);
+
     await tester.pumpWidget(const SizedBox());
     await db.close();
     await tester.pump(const Duration(seconds: 5));

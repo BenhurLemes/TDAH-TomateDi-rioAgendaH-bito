@@ -114,3 +114,19 @@ class DeleteSwipeBackground extends StatelessWidget {
     );
   }
 }
+
+/// Aviso rápido (SnackBar) que sempre some sozinho, mesmo com botão
+/// ("Desfazer", "Ver"…). Sem `persist: false` o Flutter deixa preso na tela
+/// todo aviso que tem botão.
+SnackBar timedSnackBar({
+  required Widget content,
+  SnackBarAction? action,
+  Duration duration = const Duration(seconds: 4),
+}) {
+  return SnackBar(
+    content: content,
+    action: action,
+    duration: duration,
+    persist: false,
+  );
+}
