@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../data/cloud_account.dart';
 import '../../data/sync_repository.dart';
 import '../../ui/app_theme.dart';
+import '../../ui/widgets.dart';
 import 'sync_controller.dart';
 
 /// Cartão da nuvem nos Ajustes: entrar, ver a conta e sair.
@@ -215,7 +216,7 @@ class _CloudSignInPageState extends State<CloudSignInPage> {
     return Scaffold(
       appBar: AppBar(title: const Text('Entrar na nuvem')),
       body: ListView(
-        padding: const EdgeInsets.all(Space.lg),
+        padding: withSystemBottom(context, const EdgeInsets.all(Space.lg)),
         children: [
           Text(
             'Use o endereço e a chave pública do seu projeto Supabase e o '

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../data/agenda_repository.dart';
 import '../../data/database.dart';
 import '../../data/tag_repository.dart';
+import '../../ui/widgets.dart';
 import '../tags/tag_widgets.dart';
 import 'recurrence_picker.dart';
 
@@ -254,12 +255,7 @@ class _EventEditorSheetState extends State<EventEditorSheet>
     final repeatsOnEdit = !_isNew && widget.event!.recurrence != null;
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(
-        16,
-        0,
-        16,
-        16 + MediaQuery.viewInsetsOf(context).bottom,
-      ),
+      padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + sheetBottomInset(context)),
       child: SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

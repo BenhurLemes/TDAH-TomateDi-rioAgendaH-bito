@@ -130,3 +130,15 @@ SnackBar timedSnackBar({
     persist: false,
   );
 }
+
+/// Margem de baixo de uma folha (bottom sheet): fica acima do teclado e da
+/// barra de navegação do sistema (voltar/home/janelas no Android). Com o
+/// teclado aberto, `padding` já vem zerado, então os dois não se somam à toa.
+double sheetBottomInset(BuildContext context) =>
+    MediaQuery.viewInsetsOf(context).bottom +
+    MediaQuery.paddingOf(context).bottom;
+
+/// Soma ao [padding] de uma lista o espaço da barra do sistema embaixo, para o
+/// último item não ficar atrás dela (telas abertas por cima da barra de abas).
+EdgeInsets withSystemBottom(BuildContext context, EdgeInsets padding) =>
+    padding + EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom);

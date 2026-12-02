@@ -8,6 +8,7 @@ import 'package:tdah_app/data/diary_repository.dart';
 import 'package:tdah_app/data/tag_repository.dart';
 import 'package:tdah_app/features/diary/diary_page.dart';
 import 'package:tdah_app/features/tags/tag_scope.dart';
+import 'package:tdah_app/features/tags/tag_widgets.dart';
 import 'package:tdah_app/features/tags/tags_page.dart';
 
 void main() {
@@ -105,6 +106,49 @@ void main() {
     // A tag aparece no cartão da lista.
     expect(find.text('Humor'), findsOneWidget);
 
+    await closeDb(tester, db);
+  });
+
+  testWidgets('folha de tags fica acima da barra de navegação do celular', (
+    tester,
+  ) async {
+    // Barra de voltar/home/janelas do Android ocupando 48 px embaixo.
+    tester.view.physicalSize = const Size(1080, 2340);
+    tester.view.devicePixelRatio = 3;
+    tester.view.padding = const FakeViewPadding(bottom: 48 * 3);
+    tester.view.viewPadding = const FakeViewPadding(bottom: 48 * 3);
+    addTearDown(tester.view.reset);
+
+    final db = openDb();
+    final repo = TagRepository(db);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: TextButton(
+                onPressed: () => showTagPicker(context, repo, selected: {}),
+                child: const Text('Abrir'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Abrir'));
+    await settle(tester);
+    await tester.pumpAndSettle();
+
+    const screenHeight = 2340 / 3;
+    const navBarTop = screenHeight - 48;
+    expect(
+      tester.getRect(find.widgetWithText(FilledButton, 'Pronto')).bottom,
+      lessThanOrEqualTo(navBarTop),
+    );
+    expect(
+      tester.getRect(find.byType(TextField)).bottom,
+      lessThanOrEqualTo(navBarTop),
+    );
     await closeDb(tester, db);
   });
 }
