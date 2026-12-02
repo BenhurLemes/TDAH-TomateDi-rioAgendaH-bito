@@ -2681,7 +2681,7 @@ class $SyncTombstonesTable extends SyncTombstones
 class Tombstone extends DataClass implements Insertable<Tombstone> {
   final String syncId;
 
-  /// `task`, `event`, `diary`, `tag` ou uma parte dos quadros (`quadro`,
+  /// `task`, `event`, `diary`, `tag`, `emocao` ou uma parte dos quadros (`quadro`,
   /// `lista`, `etiqueta`, `cartao`, `checklist`, `item`, `comentario`,
   /// `historico`, `anexo`).
   final String kind;
@@ -3651,6 +3651,722 @@ class DiaryTagsCompanion extends UpdateCompanion<DiaryTag> {
     return (StringBuffer('DiaryTagsCompanion(')
           ..write('entryId: $entryId, ')
           ..write('tagId: $tagId, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $EmotionsTable extends Emotions with TableInfo<$EmotionsTable, Emotion> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $EmotionsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _syncIdMeta = const VerificationMeta('syncId');
+  @override
+  late final GeneratedColumn<String> syncId = GeneratedColumn<String>(
+    'sync_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    clientDefault: newSyncId,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    additionalChecks: GeneratedColumn.checkTextLength(
+      minTextLength: 1,
+      maxTextLength: 40,
+    ),
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _emojiMeta = const VerificationMeta('emoji');
+  @override
+  late final GeneratedColumn<String> emoji = GeneratedColumn<String>(
+    'emoji',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _colorMeta = const VerificationMeta('color');
+  @override
+  late final GeneratedColumn<int> color = GeneratedColumn<int>(
+    'color',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0xFF5B7A99),
+  );
+  static const VerificationMeta _positionMeta = const VerificationMeta(
+    'position',
+  );
+  @override
+  late final GeneratedColumn<double> position = GeneratedColumn<double>(
+    'position',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    syncId,
+    name,
+    emoji,
+    color,
+    position,
+    createdAt,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'emotions';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<Emotion> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('sync_id')) {
+      context.handle(
+        _syncIdMeta,
+        syncId.isAcceptableOrUnknown(data['sync_id']!, _syncIdMeta),
+      );
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('emoji')) {
+      context.handle(
+        _emojiMeta,
+        emoji.isAcceptableOrUnknown(data['emoji']!, _emojiMeta),
+      );
+    }
+    if (data.containsKey('color')) {
+      context.handle(
+        _colorMeta,
+        color.isAcceptableOrUnknown(data['color']!, _colorMeta),
+      );
+    }
+    if (data.containsKey('position')) {
+      context.handle(
+        _positionMeta,
+        position.isAcceptableOrUnknown(data['position']!, _positionMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  Emotion map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return Emotion(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      syncId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      emoji: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}emoji'],
+      )!,
+      color: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}color'],
+      )!,
+      position: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}position'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $EmotionsTable createAlias(String alias) {
+    return $EmotionsTable(attachedDatabase, alias);
+  }
+}
+
+class Emotion extends DataClass implements Insertable<Emotion> {
+  final int id;
+
+  /// Código do item na sincronização (igual em todos os aparelhos).
+  final String syncId;
+  final String name;
+
+  /// Emoji que aparece antes do nome (vazio = só a bolinha da cor).
+  final String emoji;
+
+  /// Cor ARGB.
+  final int color;
+
+  /// Ordem na lista (as novas vão para o fim).
+  final double position;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  const Emotion({
+    required this.id,
+    required this.syncId,
+    required this.name,
+    required this.emoji,
+    required this.color,
+    required this.position,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['sync_id'] = Variable<String>(syncId);
+    map['name'] = Variable<String>(name);
+    map['emoji'] = Variable<String>(emoji);
+    map['color'] = Variable<int>(color);
+    map['position'] = Variable<double>(position);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  EmotionsCompanion toCompanion(bool nullToAbsent) {
+    return EmotionsCompanion(
+      id: Value(id),
+      syncId: Value(syncId),
+      name: Value(name),
+      emoji: Value(emoji),
+      color: Value(color),
+      position: Value(position),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory Emotion.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return Emotion(
+      id: serializer.fromJson<int>(json['id']),
+      syncId: serializer.fromJson<String>(json['syncId']),
+      name: serializer.fromJson<String>(json['name']),
+      emoji: serializer.fromJson<String>(json['emoji']),
+      color: serializer.fromJson<int>(json['color']),
+      position: serializer.fromJson<double>(json['position']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'syncId': serializer.toJson<String>(syncId),
+      'name': serializer.toJson<String>(name),
+      'emoji': serializer.toJson<String>(emoji),
+      'color': serializer.toJson<int>(color),
+      'position': serializer.toJson<double>(position),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  Emotion copyWith({
+    int? id,
+    String? syncId,
+    String? name,
+    String? emoji,
+    int? color,
+    double? position,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+  }) => Emotion(
+    id: id ?? this.id,
+    syncId: syncId ?? this.syncId,
+    name: name ?? this.name,
+    emoji: emoji ?? this.emoji,
+    color: color ?? this.color,
+    position: position ?? this.position,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  Emotion copyWithCompanion(EmotionsCompanion data) {
+    return Emotion(
+      id: data.id.present ? data.id.value : this.id,
+      syncId: data.syncId.present ? data.syncId.value : this.syncId,
+      name: data.name.present ? data.name.value : this.name,
+      emoji: data.emoji.present ? data.emoji.value : this.emoji,
+      color: data.color.present ? data.color.value : this.color,
+      position: data.position.present ? data.position.value : this.position,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('Emotion(')
+          ..write('id: $id, ')
+          ..write('syncId: $syncId, ')
+          ..write('name: $name, ')
+          ..write('emoji: $emoji, ')
+          ..write('color: $color, ')
+          ..write('position: $position, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    syncId,
+    name,
+    emoji,
+    color,
+    position,
+    createdAt,
+    updatedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is Emotion &&
+          other.id == this.id &&
+          other.syncId == this.syncId &&
+          other.name == this.name &&
+          other.emoji == this.emoji &&
+          other.color == this.color &&
+          other.position == this.position &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt);
+}
+
+class EmotionsCompanion extends UpdateCompanion<Emotion> {
+  final Value<int> id;
+  final Value<String> syncId;
+  final Value<String> name;
+  final Value<String> emoji;
+  final Value<int> color;
+  final Value<double> position;
+  final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
+  const EmotionsCompanion({
+    this.id = const Value.absent(),
+    this.syncId = const Value.absent(),
+    this.name = const Value.absent(),
+    this.emoji = const Value.absent(),
+    this.color = const Value.absent(),
+    this.position = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+  });
+  EmotionsCompanion.insert({
+    this.id = const Value.absent(),
+    this.syncId = const Value.absent(),
+    required String name,
+    this.emoji = const Value.absent(),
+    this.color = const Value.absent(),
+    this.position = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+  }) : name = Value(name);
+  static Insertable<Emotion> custom({
+    Expression<int>? id,
+    Expression<String>? syncId,
+    Expression<String>? name,
+    Expression<String>? emoji,
+    Expression<int>? color,
+    Expression<double>? position,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (syncId != null) 'sync_id': syncId,
+      if (name != null) 'name': name,
+      if (emoji != null) 'emoji': emoji,
+      if (color != null) 'color': color,
+      if (position != null) 'position': position,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+    });
+  }
+
+  EmotionsCompanion copyWith({
+    Value<int>? id,
+    Value<String>? syncId,
+    Value<String>? name,
+    Value<String>? emoji,
+    Value<int>? color,
+    Value<double>? position,
+    Value<DateTime>? createdAt,
+    Value<DateTime>? updatedAt,
+  }) {
+    return EmotionsCompanion(
+      id: id ?? this.id,
+      syncId: syncId ?? this.syncId,
+      name: name ?? this.name,
+      emoji: emoji ?? this.emoji,
+      color: color ?? this.color,
+      position: position ?? this.position,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (syncId.present) {
+      map['sync_id'] = Variable<String>(syncId.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (emoji.present) {
+      map['emoji'] = Variable<String>(emoji.value);
+    }
+    if (color.present) {
+      map['color'] = Variable<int>(color.value);
+    }
+    if (position.present) {
+      map['position'] = Variable<double>(position.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('EmotionsCompanion(')
+          ..write('id: $id, ')
+          ..write('syncId: $syncId, ')
+          ..write('name: $name, ')
+          ..write('emoji: $emoji, ')
+          ..write('color: $color, ')
+          ..write('position: $position, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $DiaryEmotionsTable extends DiaryEmotions
+    with TableInfo<$DiaryEmotionsTable, DiaryEmotion> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $DiaryEmotionsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _entryIdMeta = const VerificationMeta(
+    'entryId',
+  );
+  @override
+  late final GeneratedColumn<int> entryId = GeneratedColumn<int>(
+    'entry_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES diary_entries (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _emotionIdMeta = const VerificationMeta(
+    'emotionId',
+  );
+  @override
+  late final GeneratedColumn<int> emotionId = GeneratedColumn<int>(
+    'emotion_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES emotions (id) ON DELETE CASCADE',
+    ),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [entryId, emotionId];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'diary_emotions';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<DiaryEmotion> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('entry_id')) {
+      context.handle(
+        _entryIdMeta,
+        entryId.isAcceptableOrUnknown(data['entry_id']!, _entryIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_entryIdMeta);
+    }
+    if (data.containsKey('emotion_id')) {
+      context.handle(
+        _emotionIdMeta,
+        emotionId.isAcceptableOrUnknown(data['emotion_id']!, _emotionIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_emotionIdMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {entryId, emotionId};
+  @override
+  DiaryEmotion map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return DiaryEmotion(
+      entryId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}entry_id'],
+      )!,
+      emotionId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}emotion_id'],
+      )!,
+    );
+  }
+
+  @override
+  $DiaryEmotionsTable createAlias(String alias) {
+    return $DiaryEmotionsTable(attachedDatabase, alias);
+  }
+}
+
+class DiaryEmotion extends DataClass implements Insertable<DiaryEmotion> {
+  final int entryId;
+  final int emotionId;
+  const DiaryEmotion({required this.entryId, required this.emotionId});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['entry_id'] = Variable<int>(entryId);
+    map['emotion_id'] = Variable<int>(emotionId);
+    return map;
+  }
+
+  DiaryEmotionsCompanion toCompanion(bool nullToAbsent) {
+    return DiaryEmotionsCompanion(
+      entryId: Value(entryId),
+      emotionId: Value(emotionId),
+    );
+  }
+
+  factory DiaryEmotion.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return DiaryEmotion(
+      entryId: serializer.fromJson<int>(json['entryId']),
+      emotionId: serializer.fromJson<int>(json['emotionId']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'entryId': serializer.toJson<int>(entryId),
+      'emotionId': serializer.toJson<int>(emotionId),
+    };
+  }
+
+  DiaryEmotion copyWith({int? entryId, int? emotionId}) => DiaryEmotion(
+    entryId: entryId ?? this.entryId,
+    emotionId: emotionId ?? this.emotionId,
+  );
+  DiaryEmotion copyWithCompanion(DiaryEmotionsCompanion data) {
+    return DiaryEmotion(
+      entryId: data.entryId.present ? data.entryId.value : this.entryId,
+      emotionId: data.emotionId.present ? data.emotionId.value : this.emotionId,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DiaryEmotion(')
+          ..write('entryId: $entryId, ')
+          ..write('emotionId: $emotionId')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(entryId, emotionId);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is DiaryEmotion &&
+          other.entryId == this.entryId &&
+          other.emotionId == this.emotionId);
+}
+
+class DiaryEmotionsCompanion extends UpdateCompanion<DiaryEmotion> {
+  final Value<int> entryId;
+  final Value<int> emotionId;
+  final Value<int> rowid;
+  const DiaryEmotionsCompanion({
+    this.entryId = const Value.absent(),
+    this.emotionId = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  DiaryEmotionsCompanion.insert({
+    required int entryId,
+    required int emotionId,
+    this.rowid = const Value.absent(),
+  }) : entryId = Value(entryId),
+       emotionId = Value(emotionId);
+  static Insertable<DiaryEmotion> custom({
+    Expression<int>? entryId,
+    Expression<int>? emotionId,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (entryId != null) 'entry_id': entryId,
+      if (emotionId != null) 'emotion_id': emotionId,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  DiaryEmotionsCompanion copyWith({
+    Value<int>? entryId,
+    Value<int>? emotionId,
+    Value<int>? rowid,
+  }) {
+    return DiaryEmotionsCompanion(
+      entryId: entryId ?? this.entryId,
+      emotionId: emotionId ?? this.emotionId,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (entryId.present) {
+      map['entry_id'] = Variable<int>(entryId.value);
+    }
+    if (emotionId.present) {
+      map['emotion_id'] = Variable<int>(emotionId.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DiaryEmotionsCompanion(')
+          ..write('entryId: $entryId, ')
+          ..write('emotionId: $emotionId, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -8223,6 +8939,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $SettingsTable settings = $SettingsTable(this);
   late final $DiaryEntriesTable diaryEntries = $DiaryEntriesTable(this);
   late final $DiaryTagsTable diaryTags = $DiaryTagsTable(this);
+  late final $EmotionsTable emotions = $EmotionsTable(this);
+  late final $DiaryEmotionsTable diaryEmotions = $DiaryEmotionsTable(this);
   late final $BoardsTable boards = $BoardsTable(this);
   late final $BoardListsTable boardLists = $BoardListsTable(this);
   late final $BoardLabelsTable boardLabels = $BoardLabelsTable(this);
@@ -8256,6 +8974,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final Index diarySyncId = Index(
     'diary_sync_id',
     'CREATE UNIQUE INDEX diary_sync_id ON diary_entries (sync_id)',
+  );
+  late final Index emotionsSyncId = Index(
+    'emotions_sync_id',
+    'CREATE UNIQUE INDEX emotions_sync_id ON emotions (sync_id)',
   );
   late final Index boardsSyncId = Index(
     'boards_sync_id',
@@ -8324,6 +9046,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     settings,
     diaryEntries,
     diaryTags,
+    emotions,
+    diaryEmotions,
     boards,
     boardLists,
     boardLabels,
@@ -8339,6 +9063,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     tagsSyncId,
     eventsSyncId,
     diarySyncId,
+    emotionsSyncId,
     boardsSyncId,
     boardListsSyncId,
     boardListsBoard,
@@ -8403,6 +9128,20 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         limitUpdateKind: UpdateKind.delete,
       ),
       result: [TableUpdate('diary_tags', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'diary_entries',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('diary_emotions', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'emotions',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('diary_emotions', kind: UpdateKind.delete)],
     ),
     WritePropagation(
       on: TableUpdateQuery.onTableName(
@@ -11213,6 +11952,24 @@ final class $$DiaryEntriesTableReferences
       manager.$state.copyWith(prefetchedData: cache),
     );
   }
+
+  static MultiTypedResultKey<$DiaryEmotionsTable, List<DiaryEmotion>>
+  _diaryEmotionsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.diaryEmotions,
+    aliasName: 'diary_entries__id__diary_emotions__entry_id',
+  );
+
+  $$DiaryEmotionsTableProcessedTableManager get diaryEmotionsRefs {
+    final manager = $$DiaryEmotionsTableTableManager(
+      $_db,
+      $_db.diaryEmotions,
+    ).filter((f) => f.entryId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_diaryEmotionsRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
 }
 
 class $$DiaryEntriesTableFilterComposer
@@ -11270,6 +12027,31 @@ class $$DiaryEntriesTableFilterComposer
           }) => $$DiaryTagsTableFilterComposer(
             $db: $db,
             $table: $db.diaryTags,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> diaryEmotionsRefs(
+    Expression<bool> Function($$DiaryEmotionsTableFilterComposer f) f,
+  ) {
+    final $$DiaryEmotionsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.diaryEmotions,
+      getReferencedColumn: (t) => t.entryId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$DiaryEmotionsTableFilterComposer(
+            $db: $db,
+            $table: $db.diaryEmotions,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -11371,6 +12153,31 @@ class $$DiaryEntriesTableAnnotationComposer
     );
     return f(composer);
   }
+
+  Expression<T> diaryEmotionsRefs<T extends Object>(
+    Expression<T> Function($$DiaryEmotionsTableAnnotationComposer a) f,
+  ) {
+    final $$DiaryEmotionsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.diaryEmotions,
+      getReferencedColumn: (t) => t.entryId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$DiaryEmotionsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.diaryEmotions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$DiaryEntriesTableTableManager
@@ -11386,7 +12193,7 @@ class $$DiaryEntriesTableTableManager
           $$DiaryEntriesTableUpdateCompanionBuilder,
           (DiaryEntry, $$DiaryEntriesTableReferences),
           DiaryEntry,
-          PrefetchHooks Function({bool diaryTagsRefs})
+          PrefetchHooks Function({bool diaryTagsRefs, bool diaryEmotionsRefs})
         > {
   $$DiaryEntriesTableTableManager(_$AppDatabase db, $DiaryEntriesTable table)
     : super(
@@ -11439,37 +12246,61 @@ class $$DiaryEntriesTableTableManager
                 ),
               )
               .toList(),
-          prefetchHooksCallback: ({diaryTagsRefs = false}) {
-            return PrefetchHooks(
-              db: db,
-              explicitlyWatchedTables: [if (diaryTagsRefs) db.diaryTags],
-              addJoins: null,
-              getPrefetchedDataCallback: (items) async {
-                return [
-                  if (diaryTagsRefs)
-                    await $_getPrefetchedDataByColumns<
-                      DiaryEntry,
-                      $DiaryEntriesTable,
-                      DiaryTag,
-                      $DiaryTagsTable
-                    >(
-                      currentTable: table,
-                      referencedTable: $$DiaryEntriesTableReferences
-                          ._diaryTagsRefsTable(db),
-                      managerFromTypedResult: (p0) =>
-                          $$DiaryEntriesTableReferences(
-                            db,
-                            table,
-                            p0,
-                          ).diaryTagsRefs,
-                      currentColumn: 'id',
-                      referencedColumn: 'entry_id',
-                      typedResults: items,
-                    ),
-                ];
+          prefetchHooksCallback:
+              ({diaryTagsRefs = false, diaryEmotionsRefs = false}) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [
+                    if (diaryTagsRefs) db.diaryTags,
+                    if (diaryEmotionsRefs) db.diaryEmotions,
+                  ],
+                  addJoins: null,
+                  getPrefetchedDataCallback: (items) async {
+                    return [
+                      if (diaryTagsRefs)
+                        await $_getPrefetchedDataByColumns<
+                          DiaryEntry,
+                          $DiaryEntriesTable,
+                          DiaryTag,
+                          $DiaryTagsTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$DiaryEntriesTableReferences
+                              ._diaryTagsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$DiaryEntriesTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).diaryTagsRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'entry_id',
+                          typedResults: items,
+                        ),
+                      if (diaryEmotionsRefs)
+                        await $_getPrefetchedDataByColumns<
+                          DiaryEntry,
+                          $DiaryEntriesTable,
+                          DiaryEmotion,
+                          $DiaryEmotionsTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$DiaryEntriesTableReferences
+                              ._diaryEmotionsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$DiaryEntriesTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).diaryEmotionsRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'entry_id',
+                          typedResults: items,
+                        ),
+                    ];
+                  },
+                );
               },
-            );
-          },
         ),
       );
 }
@@ -11486,7 +12317,7 @@ typedef $$DiaryEntriesTableProcessedTableManager =
       $$DiaryEntriesTableUpdateCompanionBuilder,
       (DiaryEntry, $$DiaryEntriesTableReferences),
       DiaryEntry,
-      PrefetchHooks Function({bool diaryTagsRefs})
+      PrefetchHooks Function({bool diaryTagsRefs, bool diaryEmotionsRefs})
     >;
 typedef $$DiaryTagsTableCreateCompanionBuilder = DiaryTagsCompanion Function({
   required int entryId,
@@ -11828,6 +12659,704 @@ typedef $$DiaryTagsTableProcessedTableManager =
       (DiaryTag, $$DiaryTagsTableReferences),
       DiaryTag,
       PrefetchHooks Function({bool entryId, bool tagId})
+    >;
+typedef $$EmotionsTableCreateCompanionBuilder = EmotionsCompanion Function({
+  Value<int> id,
+  Value<String> syncId,
+  required String name,
+  Value<String> emoji,
+  Value<int> color,
+  Value<double> position,
+  Value<DateTime> createdAt,
+  Value<DateTime> updatedAt,
+});
+typedef $$EmotionsTableUpdateCompanionBuilder = EmotionsCompanion Function({
+  Value<int> id,
+  Value<String> syncId,
+  Value<String> name,
+  Value<String> emoji,
+  Value<int> color,
+  Value<double> position,
+  Value<DateTime> createdAt,
+  Value<DateTime> updatedAt,
+});
+
+final class $$EmotionsTableReferences
+    extends BaseReferences<_$AppDatabase, $EmotionsTable, Emotion> {
+  $$EmotionsTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static MultiTypedResultKey<$DiaryEmotionsTable, List<DiaryEmotion>>
+  _diaryEmotionsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.diaryEmotions,
+    aliasName: 'emotions__id__diary_emotions__emotion_id',
+  );
+
+  $$DiaryEmotionsTableProcessedTableManager get diaryEmotionsRefs {
+    final manager = $$DiaryEmotionsTableTableManager(
+      $_db,
+      $_db.diaryEmotions,
+    ).filter((f) => f.emotionId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_diaryEmotionsRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+}
+
+class $$EmotionsTableFilterComposer
+    extends Composer<_$AppDatabase, $EmotionsTable> {
+  $$EmotionsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get syncId => $composableBuilder(
+    column: $table.syncId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get emoji => $composableBuilder(
+    column: $table.emoji,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get color => $composableBuilder(
+    column: $table.color,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get position => $composableBuilder(
+    column: $table.position,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  Expression<bool> diaryEmotionsRefs(
+    Expression<bool> Function($$DiaryEmotionsTableFilterComposer f) f,
+  ) {
+    final $$DiaryEmotionsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.diaryEmotions,
+      getReferencedColumn: (t) => t.emotionId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$DiaryEmotionsTableFilterComposer(
+            $db: $db,
+            $table: $db.diaryEmotions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $$EmotionsTableOrderingComposer
+    extends Composer<_$AppDatabase, $EmotionsTable> {
+  $$EmotionsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get syncId => $composableBuilder(
+    column: $table.syncId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get emoji => $composableBuilder(
+    column: $table.emoji,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get color => $composableBuilder(
+    column: $table.color,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get position => $composableBuilder(
+    column: $table.position,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$EmotionsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $EmotionsTable> {
+  $$EmotionsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get syncId =>
+      $composableBuilder(column: $table.syncId, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get emoji =>
+      $composableBuilder(column: $table.emoji, builder: (column) => column);
+
+  GeneratedColumn<int> get color =>
+      $composableBuilder(column: $table.color, builder: (column) => column);
+
+  GeneratedColumn<double> get position =>
+      $composableBuilder(column: $table.position, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  Expression<T> diaryEmotionsRefs<T extends Object>(
+    Expression<T> Function($$DiaryEmotionsTableAnnotationComposer a) f,
+  ) {
+    final $$DiaryEmotionsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.diaryEmotions,
+      getReferencedColumn: (t) => t.emotionId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$DiaryEmotionsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.diaryEmotions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $$EmotionsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $EmotionsTable,
+          Emotion,
+          $$EmotionsTableFilterComposer,
+          $$EmotionsTableOrderingComposer,
+          $$EmotionsTableAnnotationComposer,
+          $$EmotionsTableCreateCompanionBuilder,
+          $$EmotionsTableUpdateCompanionBuilder,
+          (Emotion, $$EmotionsTableReferences),
+          Emotion,
+          PrefetchHooks Function({bool diaryEmotionsRefs})
+        > {
+  $$EmotionsTableTableManager(_$AppDatabase db, $EmotionsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$EmotionsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$EmotionsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$EmotionsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> syncId = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String> emoji = const Value.absent(),
+                Value<int> color = const Value.absent(),
+                Value<double> position = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+              }) => EmotionsCompanion(
+                id: id,
+                syncId: syncId,
+                name: name,
+                emoji: emoji,
+                color: color,
+                position: position,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> syncId = const Value.absent(),
+                required String name,
+                Value<String> emoji = const Value.absent(),
+                Value<int> color = const Value.absent(),
+                Value<double> position = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+              }) => EmotionsCompanion.insert(
+                id: id,
+                syncId: syncId,
+                name: name,
+                emoji: emoji,
+                color: color,
+                position: position,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$EmotionsTable, Emotion>(table),
+                  $$EmotionsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({diaryEmotionsRefs = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [
+                if (diaryEmotionsRefs) db.diaryEmotions,
+              ],
+              addJoins: null,
+              getPrefetchedDataCallback: (items) async {
+                return [
+                  if (diaryEmotionsRefs)
+                    await $_getPrefetchedDataByColumns<
+                      Emotion,
+                      $EmotionsTable,
+                      DiaryEmotion,
+                      $DiaryEmotionsTable
+                    >(
+                      currentTable: table,
+                      referencedTable: $$EmotionsTableReferences
+                          ._diaryEmotionsRefsTable(db),
+                      managerFromTypedResult: (p0) => $$EmotionsTableReferences(
+                        db,
+                        table,
+                        p0,
+                      ).diaryEmotionsRefs,
+                      currentColumn: 'id',
+                      referencedColumn: 'emotion_id',
+                      typedResults: items,
+                    ),
+                ];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$EmotionsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $EmotionsTable,
+      Emotion,
+      $$EmotionsTableFilterComposer,
+      $$EmotionsTableOrderingComposer,
+      $$EmotionsTableAnnotationComposer,
+      $$EmotionsTableCreateCompanionBuilder,
+      $$EmotionsTableUpdateCompanionBuilder,
+      (Emotion, $$EmotionsTableReferences),
+      Emotion,
+      PrefetchHooks Function({bool diaryEmotionsRefs})
+    >;
+typedef $$DiaryEmotionsTableCreateCompanionBuilder =
+    DiaryEmotionsCompanion Function({
+      required int entryId,
+      required int emotionId,
+      Value<int> rowid,
+    });
+typedef $$DiaryEmotionsTableUpdateCompanionBuilder =
+    DiaryEmotionsCompanion Function({
+      Value<int> entryId,
+      Value<int> emotionId,
+      Value<int> rowid,
+    });
+
+final class $$DiaryEmotionsTableReferences
+    extends BaseReferences<_$AppDatabase, $DiaryEmotionsTable, DiaryEmotion> {
+  $$DiaryEmotionsTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $DiaryEntriesTable _entryIdTable(_$AppDatabase db) => db.diaryEntries
+      .createAlias('diary_emotions__entry_id__diary_entries__id');
+
+  $$DiaryEntriesTableProcessedTableManager get entryId {
+    final $_column = $_itemColumn<int>('entry_id')!;
+
+    final manager = $$DiaryEntriesTableTableManager(
+      $_db,
+      $_db.diaryEntries,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_entryIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static $EmotionsTable _emotionIdTable(_$AppDatabase db) =>
+      db.emotions.createAlias('diary_emotions__emotion_id__emotions__id');
+
+  $$EmotionsTableProcessedTableManager get emotionId {
+    final $_column = $_itemColumn<int>('emotion_id')!;
+
+    final manager = $$EmotionsTableTableManager(
+      $_db,
+      $_db.emotions,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_emotionIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$DiaryEmotionsTableFilterComposer
+    extends Composer<_$AppDatabase, $DiaryEmotionsTable> {
+  $$DiaryEmotionsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  $$DiaryEntriesTableFilterComposer get entryId {
+    final $$DiaryEntriesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.entryId,
+      referencedTable: $db.diaryEntries,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$DiaryEntriesTableFilterComposer(
+            $db: $db,
+            $table: $db.diaryEntries,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$EmotionsTableFilterComposer get emotionId {
+    final $$EmotionsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.emotionId,
+      referencedTable: $db.emotions,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$EmotionsTableFilterComposer(
+            $db: $db,
+            $table: $db.emotions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$DiaryEmotionsTableOrderingComposer
+    extends Composer<_$AppDatabase, $DiaryEmotionsTable> {
+  $$DiaryEmotionsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  $$DiaryEntriesTableOrderingComposer get entryId {
+    final $$DiaryEntriesTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.entryId,
+      referencedTable: $db.diaryEntries,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$DiaryEntriesTableOrderingComposer(
+            $db: $db,
+            $table: $db.diaryEntries,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$EmotionsTableOrderingComposer get emotionId {
+    final $$EmotionsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.emotionId,
+      referencedTable: $db.emotions,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$EmotionsTableOrderingComposer(
+            $db: $db,
+            $table: $db.emotions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$DiaryEmotionsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $DiaryEmotionsTable> {
+  $$DiaryEmotionsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  $$DiaryEntriesTableAnnotationComposer get entryId {
+    final $$DiaryEntriesTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.entryId,
+      referencedTable: $db.diaryEntries,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$DiaryEntriesTableAnnotationComposer(
+            $db: $db,
+            $table: $db.diaryEntries,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$EmotionsTableAnnotationComposer get emotionId {
+    final $$EmotionsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.emotionId,
+      referencedTable: $db.emotions,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$EmotionsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.emotions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$DiaryEmotionsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $DiaryEmotionsTable,
+          DiaryEmotion,
+          $$DiaryEmotionsTableFilterComposer,
+          $$DiaryEmotionsTableOrderingComposer,
+          $$DiaryEmotionsTableAnnotationComposer,
+          $$DiaryEmotionsTableCreateCompanionBuilder,
+          $$DiaryEmotionsTableUpdateCompanionBuilder,
+          (DiaryEmotion, $$DiaryEmotionsTableReferences),
+          DiaryEmotion,
+          PrefetchHooks Function({bool entryId, bool emotionId})
+        > {
+  $$DiaryEmotionsTableTableManager(_$AppDatabase db, $DiaryEmotionsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$DiaryEmotionsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$DiaryEmotionsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$DiaryEmotionsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> entryId = const Value.absent(),
+                Value<int> emotionId = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => DiaryEmotionsCompanion(
+                entryId: entryId,
+                emotionId: emotionId,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required int entryId,
+                required int emotionId,
+                Value<int> rowid = const Value.absent(),
+              }) => DiaryEmotionsCompanion.insert(
+                entryId: entryId,
+                emotionId: emotionId,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$DiaryEmotionsTable, DiaryEmotion>(table),
+                  $$DiaryEmotionsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({entryId = false, emotionId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (entryId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.entryId,
+                        referencedTable: $$DiaryEmotionsTableReferences
+                            ._entryIdTable(db),
+                        referencedColumn: $$DiaryEmotionsTableReferences
+                            ._entryIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+                    if (emotionId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.emotionId,
+                        referencedTable: $$DiaryEmotionsTableReferences
+                            ._emotionIdTable(db),
+                        referencedColumn: $$DiaryEmotionsTableReferences
+                            ._emotionIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$DiaryEmotionsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $DiaryEmotionsTable,
+      DiaryEmotion,
+      $$DiaryEmotionsTableFilterComposer,
+      $$DiaryEmotionsTableOrderingComposer,
+      $$DiaryEmotionsTableAnnotationComposer,
+      $$DiaryEmotionsTableCreateCompanionBuilder,
+      $$DiaryEmotionsTableUpdateCompanionBuilder,
+      (DiaryEmotion, $$DiaryEmotionsTableReferences),
+      DiaryEmotion,
+      PrefetchHooks Function({bool entryId, bool emotionId})
     >;
 typedef $$BoardsTableCreateCompanionBuilder = BoardsCompanion Function({
   Value<int> id,
@@ -14708,6 +16237,10 @@ class $AppDatabaseManager {
       $$DiaryEntriesTableTableManager(_db, _db.diaryEntries);
   $$DiaryTagsTableTableManager get diaryTags =>
       $$DiaryTagsTableTableManager(_db, _db.diaryTags);
+  $$EmotionsTableTableManager get emotions =>
+      $$EmotionsTableTableManager(_db, _db.emotions);
+  $$DiaryEmotionsTableTableManager get diaryEmotions =>
+      $$DiaryEmotionsTableTableManager(_db, _db.diaryEmotions);
   $$BoardsTableTableManager get boards =>
       $$BoardsTableTableManager(_db, _db.boards);
   $$BoardListsTableTableManager get boardLists =>

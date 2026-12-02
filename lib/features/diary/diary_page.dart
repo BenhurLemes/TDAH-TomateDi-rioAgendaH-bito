@@ -3,11 +3,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/database.dart';
 import '../../data/diary_repository.dart';
-import '../../data/tag_repository.dart';
-import '../tags/tag_widgets.dart';
+import '../../data/emotion_repository.dart';
 import '../../ui/app_theme.dart';
 import '../../ui/widgets.dart';
 import 'diary_editor_page.dart';
+import 'emotion_widgets.dart';
 
 /// Lista das entradas do diário, as mais recentes primeiro.
 class DiaryPage extends StatefulWidget {
@@ -22,7 +22,11 @@ class DiaryPage extends StatefulWidget {
 class _DiaryPageState extends State<DiaryPage> {
   final _searchController = TextEditingController();
   bool _searching = false;
+
+  /// Filtro por emoção (vazio = todas as páginas).
+  Set<int> _emotionFilter = {};
   late Stream<List<DiaryEntry>> _stream = widget.repo.watchAll();
+  late final Stream<List<Emotion>> _emotions = widget.repo.emotions.watchAll();
 
   @override
   void dispose() {
@@ -30,8 +34,27 @@ class _DiaryPageState extends State<DiaryPage> {
     super.dispose();
   }
 
-  void _setSearch(String text) =>
-      setState(() => _stream = widget.repo.watchAll(search: text));
+  void _setSearch(String text) => setState(_refresh);
+
+  void _refresh() => _stream = widget.repo.watchAll(
+    search: _searchController.text,
+    emotionIds: _emotionFilter,
+  );
+
+  void _setFilter(Set<int> ids) => setState(() {
+    _emotionFilter = ids;
+    _refresh();
+  });
+
+  Future<void> _pickFilter() async {
+    final ids = await showEmotionPicker(
+      context,
+      widget.repo.emotions,
+      selected: _emotionFilter,
+      filter: true,
+    );
+    if (ids != null && mounted) _setFilter(ids);
+  }
 
   void _closeSearch() {
     _searchController.clear();
@@ -52,16 +75,17 @@ class _DiaryPageState extends State<DiaryPage> {
       ),
     );
     if (result is DiaryEntryDeleted && mounted) {
-      _showUndo(result.entry);
+      _showUndo(result.entry, result.emotionIds);
     }
   }
 
   Future<void> _delete(DiaryEntry entry) async {
+    final emotions = await widget.repo.emotions.of(entry.id);
     await widget.repo.delete(entry.id);
-    _showUndo(entry);
+    if (mounted) _showUndo(entry, [for (final e in emotions) e.id]);
   }
 
-  void _showUndo(DiaryEntry entry) {
+  void _showUndo(DiaryEntry entry, List<int> emotionIds) {
     final messenger = ScaffoldMessenger.of(context);
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(
@@ -69,7 +93,7 @@ class _DiaryPageState extends State<DiaryPage> {
         content: const Text('Entrada apagada'),
         action: SnackBarAction(
           label: 'Desfazer',
-          onPressed: () => widget.repo.restore(entry),
+          onPressed: () => widget.repo.restore(entry, emotionIds: emotionIds),
         ),
       ),
     );
@@ -91,6 +115,13 @@ class _DiaryPageState extends State<DiaryPage> {
               )
             : const Text('Diário'),
         actions: [
+          IconButton(
+            tooltip: 'Filtrar por emoção',
+            onPressed: _pickFilter,
+            isSelected: _emotionFilter.isNotEmpty,
+            icon: const Icon(Icons.mood_outlined),
+            selectedIcon: const Icon(Icons.mood),
+          ),
           _searching
               ? IconButton(
                   tooltip: 'Fechar busca',
@@ -110,45 +141,64 @@ class _DiaryPageState extends State<DiaryPage> {
         icon: const Icon(Icons.edit_outlined),
         label: const Text('Escrever'),
       ),
-      body: StreamBuilder<List<DiaryEntry>>(
-        stream: _stream,
-        builder: (context, snap) {
-          if (!snap.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final entries = snap.data!;
-          if (entries.isEmpty) {
-            return _EmptyState(searching: _searchController.text.isNotEmpty);
-          }
-          return ListView.builder(
-            // Espaço para o botão "Escrever" não cobrir a última entrada.
-            padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, 96),
-            itemCount: entries.length,
-            itemBuilder: (context, i) {
-              final entry = entries[i];
-              final newMonth =
-                  i == 0 ||
-                  !_sameMonth(entries[i - 1].writtenAt, entry.writtenAt);
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (newMonth) _MonthHeader(date: entry.writtenAt),
-                  Dismissible(
-                    key: ValueKey(entry.id),
-                    direction: DismissDirection.endToStart,
-                    background: const DeleteSwipeBackground(),
-                    onDismissed: (_) => _delete(entry),
-                    child: DiaryEntryCard(
-                      entry: entry,
-                      onTap: () => _open(id: entry.id),
-                    ),
-                  ),
-                ],
-              );
-            },
-          );
-        },
+      body: Column(
+        children: [
+          if (_emotionFilter.isNotEmpty)
+            _FilterBar(
+              emotions: _emotions,
+              selected: _emotionFilter,
+              onChanged: _setFilter,
+              onEdit: _pickFilter,
+            ),
+          Expanded(child: _list()),
+        ],
       ),
+    );
+  }
+
+  Widget _list() {
+    return StreamBuilder<List<DiaryEntry>>(
+      stream: _stream,
+      builder: (context, snap) {
+        if (!snap.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final entries = snap.data!;
+        if (entries.isEmpty) {
+          return _EmptyState(
+            searching:
+                _searchController.text.isNotEmpty || _emotionFilter.isNotEmpty,
+          );
+        }
+        return ListView.builder(
+          // Espaço para o botão "Escrever" não cobrir a última entrada.
+          padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, 96),
+          itemCount: entries.length,
+          itemBuilder: (context, i) {
+            final entry = entries[i];
+            final newMonth =
+                i == 0 ||
+                !_sameMonth(entries[i - 1].writtenAt, entry.writtenAt);
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (newMonth) _MonthHeader(date: entry.writtenAt),
+                Dismissible(
+                  key: ValueKey(entry.id),
+                  direction: DismissDirection.endToStart,
+                  background: const DeleteSwipeBackground(),
+                  onDismissed: (_) => _delete(entry),
+                  child: DiaryEntryCard(
+                    entry: entry,
+                    emotions: widget.repo.emotions,
+                    onTap: () => _open(id: entry.id),
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
     );
   }
 
@@ -172,9 +222,15 @@ class _MonthHeader extends StatelessWidget {
 
 /// Cartão de uma entrada: dia grande à esquerda e o começo do texto.
 class DiaryEntryCard extends StatelessWidget {
-  const DiaryEntryCard({super.key, required this.entry, required this.onTap});
+  const DiaryEntryCard({
+    super.key,
+    required this.entry,
+    required this.emotions,
+    required this.onTap,
+  });
 
   final DiaryEntry entry;
+  final EmotionRepository emotions;
   final VoidCallback onTap;
 
   @override
@@ -248,11 +304,7 @@ class DiaryEntryCard extends StatelessWidget {
                             )
                           : null,
                     ),
-                    TagPills(
-                      target: TagTarget.diary,
-                      itemId: entry.id,
-                      padding: const EdgeInsets.only(top: 6),
-                    ),
+                    EmotionPills(repo: emotions, entryId: entry.id),
                   ],
                 ),
               ),
@@ -260,6 +312,60 @@ class DiaryEntryCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Emoções do filtro ativo, logo abaixo da barra de cima.
+class _FilterBar extends StatelessWidget {
+  const _FilterBar({
+    required this.emotions,
+    required this.selected,
+    required this.onChanged,
+    required this.onEdit,
+  });
+
+  final Stream<List<Emotion>> emotions;
+  final Set<int> selected;
+  final ValueChanged<Set<int>> onChanged;
+  final VoidCallback onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<List<Emotion>>(
+      stream: emotions,
+      builder: (context, snap) {
+        final chosen = [
+          for (final e in snap.data ?? const <Emotion>[])
+            if (selected.contains(e.id)) e,
+        ];
+        return SizedBox(
+          height: 48,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: Space.lg),
+            children: [
+              for (final e in chosen)
+                Padding(
+                  padding: const EdgeInsets.only(right: Space.sm),
+                  child: InputChip(
+                    avatar: EmotionMark(emotion: e, size: 16),
+                    label: Text(e.name),
+                    deleteButtonTooltipMessage: 'Tirar do filtro',
+                    onPressed: onEdit,
+                    onDeleted: () => onChanged({...selected}..remove(e.id)),
+                  ),
+                ),
+              Center(
+                child: TextButton(
+                  onPressed: () => onChanged({}),
+                  child: const Text('Limpar filtro'),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

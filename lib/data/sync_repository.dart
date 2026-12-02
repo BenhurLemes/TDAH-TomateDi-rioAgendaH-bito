@@ -6,6 +6,7 @@ import 'package:drift/drift.dart';
 import 'attachment_store.dart';
 import 'cloud_account.dart';
 import 'database.dart';
+import 'emotion_repository.dart';
 import 'tag_repository.dart';
 
 /// Outro aparelho visto na pasta de sincronização.
@@ -44,7 +45,7 @@ class SyncException implements Exception {
   String toString() => message;
 }
 
-/// Sincroniza tasks, eventos, o diário e as tags pela nuvem (Supabase) ou por
+/// Sincroniza tasks, eventos, o diário (com as emoções) e as tags pela nuvem (Supabase) ou por
 /// uma pasta comum (ex.: Syncthing).
 ///
 /// Como funciona:
@@ -117,6 +118,8 @@ class SyncRepository {
       _db.taskTags,
       _db.eventTags,
       _db.diaryTags,
+      _db.emotions,
+      _db.diaryEmotions,
       _db.syncTombstones,
       _db.boards,
       _db.boardLists,
@@ -172,9 +175,11 @@ class SyncRepository {
         }
         snap.diary.forEach(_diaryCompanion);
         snap.tags.forEach(_tagCompanion);
+        snap.emotions.forEach(_emotionCompanion);
         for (final item in [...snap.tasks, ...snap.events, ...snap.diary]) {
           _tagIdsOf(item);
         }
+        snap.diary.forEach(_emotionIdsOf);
         for (final list in snap.boardParts.values) {
           list.forEach(_checkPart);
         }
@@ -235,6 +240,7 @@ class SyncRepository {
     final bestEvents = <String, _Version>{};
     final bestDiary = <String, _Version>{};
     final bestTags = <String, _Version>{};
+    final bestEmotions = <String, _Version>{};
     final bestParts = {
       for (final p in _boardParts) p.kind: <String, _Version>{},
     };
@@ -251,6 +257,9 @@ class SyncRepository {
       for (final r in snap.tags) {
         _keepBest(bestTags, _Version.row(r));
       }
+      for (final r in snap.emotions) {
+        _keepBest(bestEmotions, _Version.row(r));
+      }
       for (final snapPart in _boardParts) {
         for (final r in snap.boardParts[snapPart.kind] ?? const []) {
           _keepBest(bestParts[snapPart.kind]!, _Version.row(r));
@@ -263,6 +272,7 @@ class SyncRepository {
               'event' => bestEvents,
               'diary' => bestDiary,
               'tag' => bestTags,
+              'emocao' => bestEmotions,
               _ => bestTasks,
             };
         _keepBest(target, _Version.deleted(t.syncId, t.deletedAt));
@@ -420,6 +430,37 @@ class SyncRepository {
       }
     }
 
+    // Emoções do diário (antes das páginas, que apontam para elas).
+    for (final remote in bestEmotions.values) {
+      final row = local.emotions[remote.syncId];
+      final tomb = local.tombstones[remote.syncId];
+      if (!_remoteWins(remote, row, tomb)) continue;
+      changed++;
+      if (remote.deleted) {
+        if (row != null) {
+          // Sai das páginas junto (cascade).
+          await (_db.delete(
+            _db.emotions,
+          )..where((e) => e.syncId.equals(remote.syncId))).go();
+        }
+        await _db.markDeleted(remote.syncId, 'emocao', remote.stamp);
+        continue;
+      }
+      await _deleteTomb(remote.syncId);
+      final companion = _emotionCompanion(remote.record!);
+      if (row == null) {
+        await _db.into(_db.emotions).insert(companion);
+      } else {
+        await (_db.update(
+          _db.emotions,
+        )..where((e) => e.syncId.equals(remote.syncId))).write(companion);
+      }
+    }
+    final emotionIdBySyncId = {
+      for (final e in await _db.select(_db.emotions).get()) e.syncId: e.id,
+    };
+    final emotions = EmotionRepository(_db, clock: _clock);
+
     // Diário
     for (final remote in bestDiary.values) {
       final row = local.diary[remote.syncId];
@@ -450,6 +491,14 @@ class SyncRepository {
         )..where((d) => d.syncId.equals(remote.syncId))).getSingle()).id;
       }
       await link(TagTarget.diary, id, r);
+      // Arquivo de versão antiga do app não tem o campo: ficam as emoções
+      // que a página já tem aqui.
+      if (r.containsKey('emocoes')) {
+        await emotions.replaceForSync(id, [
+          for (final s in _emotionIdsOf(r))
+            if (emotionIdBySyncId[s] != null) emotionIdBySyncId[s]!,
+        ]);
+      }
     }
 
     changed += await _mergeBoards(local, bestParts);
@@ -781,6 +830,13 @@ class SyncRepository {
       for (final l in await _db.select(_db.diaryTags).get())
         (l.entryId, l.tagId),
     ]);
+    final emotionRows = await _db.select(_db.emotions).get();
+    final emotionSync = {for (final e in emotionRows) e.id: e.syncId};
+    final diaryEmotions = <int, List<String>>{};
+    for (final l in await _db.select(_db.diaryEmotions).get()) {
+      final s = emotionSync[l.emotionId];
+      if (s != null) (diaryEmotions[l.entryId] ??= []).add(s);
+    }
     final tombs = await _db.select(_db.syncTombstones).get();
 
     final syncIdOf = {for (final t in tasks) t.id: t.syncId};
@@ -812,9 +868,18 @@ class SyncRepository {
       },
       diary: {
         for (final d in diary)
-          d.syncId: _Version.row(_diaryJson(d, diaryTags[d.id] ?? const [])),
+          d.syncId: _Version.row(
+            _diaryJson(
+              d,
+              diaryTags[d.id] ?? const [],
+              diaryEmotions[d.id] ?? const [],
+            ),
+          ),
       },
       tags: {for (final t in tagRows) t.syncId: _Version.row(_tagJson(t))},
+      emotions: {
+        for (final e in emotionRows) e.syncId: _Version.row(_emotionJson(e)),
+      },
       tombstones: {
         for (final t in tombs)
           t.syncId: _Version.deleted(t.syncId, t.deletedAt),
@@ -837,6 +902,8 @@ class SyncRepository {
       ..sort((a, b) => sortedBy(a).compareTo(sortedBy(b)));
     final tagList = [for (final v in local.tags.values) v.record!]
       ..sort((a, b) => sortedBy(a).compareTo(sortedBy(b)));
+    final emotionList = [for (final v in local.emotions.values) v.record!]
+      ..sort((a, b) => sortedBy(a).compareTo(sortedBy(b)));
     final tombs = local.tombstones.values.toList()
       ..sort((a, b) => a.syncId.compareTo(b.syncId));
     final parts = {
@@ -852,6 +919,7 @@ class SyncRepository {
       'eventos': events,
       'diario': diary,
       'tags': tagList,
+      'emocoes': emotionList,
       'quadros': parts,
       'apagados': [
         for (final t in tombs)
@@ -955,11 +1023,16 @@ class SyncRepository {
     );
   }
 
-  static Map<String, dynamic> _diaryJson(DiaryEntry d, List<String> tags) => {
+  static Map<String, dynamic> _diaryJson(
+    DiaryEntry d,
+    List<String> tags,
+    List<String> emotions,
+  ) => {
     'syncId': d.syncId,
     'body': d.body,
     'writtenAt': _ms(d.writtenAt),
     'tags': [...tags]..sort(),
+    'emocoes': [...emotions]..sort(),
     'createdAt': _ms(d.createdAt),
     'updatedAt': _ms(d.updatedAt),
   };
@@ -988,6 +1061,31 @@ class SyncRepository {
     createdAt: Value(_date(r['createdAt'])!),
     updatedAt: Value(_date(r['updatedAt'])!),
   );
+
+  static Map<String, dynamic> _emotionJson(Emotion e) => {
+    'syncId': e.syncId,
+    'name': e.name,
+    'emoji': e.emoji,
+    'color': e.color,
+    'position': e.position,
+    'createdAt': _ms(e.createdAt),
+    'updatedAt': _ms(e.updatedAt),
+  };
+
+  static EmotionsCompanion _emotionCompanion(Map<String, dynamic> r) =>
+      EmotionsCompanion(
+        syncId: Value(r['syncId'] as String),
+        name: Value(r['name'] as String),
+        emoji: Value(r['emoji'] as String),
+        color: Value(r['color'] as int),
+        position: Value((r['position'] as num).toDouble()),
+        createdAt: Value(_date(r['createdAt'])!),
+        updatedAt: Value(_date(r['updatedAt'])!),
+      );
+
+  /// Códigos das emoções de uma página vinda de fora.
+  static List<String> _emotionIdsOf(Map<String, dynamic> r) =>
+      ((r['emocoes'] as List?) ?? const []).cast<String>().toList();
 
   /// Códigos das tags de um item vindo de fora (lista vazia se não tiver).
   static List<String> _tagIdsOf(Map<String, dynamic> r) =>
@@ -1220,6 +1318,7 @@ class _Local {
     required this.events,
     required this.diary,
     required this.tags,
+    required this.emotions,
     required this.tombstones,
     required this.tombstoneKinds,
     required this.boardParts,
@@ -1231,6 +1330,7 @@ class _Local {
   final Map<String, _Version> events;
   final Map<String, _Version> diary;
   final Map<String, _Version> tags;
+  final Map<String, _Version> emotions;
   final Map<String, _Version> tombstones;
   final Map<String, String> tombstoneKinds;
 }
@@ -1252,6 +1352,7 @@ class _Snapshot {
     required this.events,
     required this.diary,
     required this.tags,
+    required this.emotions,
     required this.tombstones,
     required this.boardParts,
   });
@@ -1268,6 +1369,7 @@ class _Snapshot {
       events: list('eventos'),
       diary: list('diario'),
       tags: list('tags'),
+      emotions: list('emocoes'),
       boardParts: {
         for (final p in _boardParts)
           p.kind: (((json['quadros'] as Map?)?[p.key] as List?) ?? const [])
@@ -1291,6 +1393,7 @@ class _Snapshot {
   final List<Map<String, dynamic>> events;
   final List<Map<String, dynamic>> diary;
   final List<Map<String, dynamic>> tags;
+  final List<Map<String, dynamic>> emotions;
   final List<_Tomb> tombstones;
   final Map<String, List<Map<String, dynamic>>> boardParts;
 }

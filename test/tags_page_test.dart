@@ -72,7 +72,7 @@ void main() {
     await closeDb(tester, db);
   });
 
-  testWidgets('marcar tag numa entrada do diário', (tester) async {
+  testWidgets('diário não mostra as tags (usa as emoções)', (tester) async {
     final db = openDb();
     final tags = TagRepository(db);
     final diary = DiaryRepository(db);
@@ -91,20 +91,8 @@ void main() {
     await tester.tap(find.text('dia bom'));
     await settle(tester);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Tags'));
-    await tester.pumpAndSettle();
-    await settle(tester);
-    await tester.tap(find.widgetWithText(FilterChip, 'Humor'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Pronto'));
-    await tester.pumpAndSettle();
-    await settle(tester);
-
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    await settle(tester);
-    // A tag aparece no cartão da lista.
-    expect(find.text('Humor'), findsOneWidget);
+    expect(find.text('Tags'), findsNothing);
+    expect(find.text('Como você estava?'), findsOneWidget);
 
     await closeDb(tester, db);
   });

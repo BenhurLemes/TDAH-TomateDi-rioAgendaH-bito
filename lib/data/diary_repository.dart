@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 
 import 'database.dart';
+import 'emotion_repository.dart';
 
 /// Único ponto de acesso ao diário. As telas não falam com o banco direto.
 class DiaryRepository {
@@ -10,13 +11,26 @@ class DiaryRepository {
   final AppDatabase _db;
   final DateTime Function() _clock;
 
+  /// Emoções do diário (separadas das tags).
+  late final emotions = EmotionRepository(_db, clock: _clock);
+
   /// Entradas, as mais recentes primeiro. Com [search], só as que contêm o
-  /// texto (sem diferenciar maiúsculas).
-  Stream<List<DiaryEntry>> watchAll({String search = ''}) {
+  /// texto (sem diferenciar maiúsculas). Com [emotionIds], só as páginas
+  /// com pelo menos uma dessas emoções.
+  Stream<List<DiaryEntry>> watchAll({
+    String search = '',
+    Set<int> emotionIds = const {},
+  }) {
     final q = _db.select(_db.diaryEntries);
     final term = search.trim().toLowerCase();
     if (term.isNotEmpty) {
       q.where((e) => e.body.lower().contains(term));
+    }
+    if (emotionIds.isNotEmpty) {
+      final links = _db.selectOnly(_db.diaryEmotions)
+        ..addColumns([_db.diaryEmotions.entryId])
+        ..where(_db.diaryEmotions.emotionId.isIn(emotionIds));
+      q.where((e) => e.id.isInQuery(links));
     }
     q.orderBy([
       (e) => OrderingTerm.desc(e.writtenAt),
@@ -84,8 +98,12 @@ class DiaryRepository {
     await delete(id);
   }
 
-  /// Recoloca uma entrada apagada (para o "Desfazer").
-  Future<void> restore(DiaryEntry entry) => _db.transaction(() async {
+  /// Recoloca uma entrada apagada (para o "Desfazer"), com as emoções
+  /// [emotionIds] que ela tinha.
+  Future<void> restore(
+    DiaryEntry entry, {
+    Iterable<int> emotionIds = const [],
+  }) => _db.transaction(() async {
     final stamp = await _db.unmarkDeleted(entry.syncId, _clock());
     await _db
         .into(_db.diaryEntries)
@@ -93,5 +111,6 @@ class DiaryRepository {
           entry.copyWith(updatedAt: stamp),
           mode: InsertMode.insertOrReplace,
         );
+    await emotions.replaceForSync(entry.id, emotionIds);
   });
 }

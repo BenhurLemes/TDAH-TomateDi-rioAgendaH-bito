@@ -53,15 +53,15 @@ class TagRepository {
     _db.tags,
   )..orderBy([(t) => OrderingTerm.asc(t.name)])).watch().map(_sorted);
 
-  /// Tags com o número de itens (tasks, eventos e diário) que as usam.
+  /// Tags com o número de itens (tasks e eventos) que as usam. O diário usa
+  /// emoções no lugar das tags; ligações antigas dele não contam.
   Stream<List<TagUsage>> watchUsage() {
     final counts = _db.customSelect(
       'SELECT t.id AS id, '
       '(SELECT COUNT(*) FROM task_tags WHERE tag_id = t.id) + '
-      '(SELECT COUNT(*) FROM event_tags WHERE tag_id = t.id) + '
-      '(SELECT COUNT(*) FROM diary_tags WHERE tag_id = t.id) AS n '
+      '(SELECT COUNT(*) FROM event_tags WHERE tag_id = t.id) AS n '
       'FROM tags t',
-      readsFrom: {_db.tags, _db.taskTags, _db.eventTags, _db.diaryTags},
+      readsFrom: {_db.tags, _db.taskTags, _db.eventTags},
     );
     return counts.watch().asyncMap((rows) async {
       final byId = {for (final r in rows) r.read<int>('id'): r.read<int>('n')};
