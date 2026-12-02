@@ -15,6 +15,7 @@ Color itemColor(BuildContext context, AgendaItem item) {
     TaskOccurrence(:final task) when task.priority == TaskPriority.alta =>
       scheme.error,
     TaskOccurrence() => scheme.tertiary,
+    CardOccurrence(:final due) => Color(due.board.color),
   };
 }
 
@@ -109,10 +110,22 @@ class AgendaItemTile extends StatelessWidget {
             ),
           );
         }
+      case final CardOccurrence c:
+        timeTop = c.allDay ? '' : hm.format(c.start);
+        timeBottom = null;
+        kind = 'Entrega · ${c.due.board.name} › ${c.due.list.name}';
+        check = Checkbox(
+          value: c.done,
+          onChanged: onToggle == null ? null : (v) => onToggle!(v ?? false),
+          semanticLabel: c.done
+              ? 'Marcar entrega como pendente'
+              : 'Marcar entrega como feita',
+        );
     }
 
     final task = item is TaskOccurrence ? item as TaskOccurrence : null;
-    final faded = task != null && (task.done || task.projected);
+    final cardDone = item is CardOccurrence && (item as CardOccurrence).done;
+    final faded = cardDone || (task != null && (task.done || task.projected));
     final color = itemColor(context, item);
 
     return Card(
@@ -139,7 +152,9 @@ class AgendaItemTile extends StatelessWidget {
                     children: [
                       if (timeTop.isEmpty)
                         Icon(
-                          Icons.task_alt,
+                          item is CardOccurrence
+                              ? Icons.view_kanban_outlined
+                              : Icons.task_alt,
                           size: 20,
                           color: scheme.onSurfaceVariant,
                         )
@@ -178,7 +193,7 @@ class AgendaItemTile extends StatelessWidget {
                         item.title,
                         style: theme.textTheme.bodyLarge?.copyWith(
                           fontWeight: FontWeight.w500,
-                          decoration: task?.done ?? false
+                          decoration: (task?.done ?? false) || cardDone
                               ? TextDecoration.lineThrough
                               : null,
                           color: faded ? scheme.onSurfaceVariant : null,
@@ -199,6 +214,7 @@ class AgendaItemTile extends StatelessWidget {
                           target: TagTarget.task,
                           itemId: task.id,
                         ),
+                        CardOccurrence() => const SizedBox.shrink(),
                       },
                     ],
                   ),

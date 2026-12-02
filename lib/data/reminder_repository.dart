@@ -185,6 +185,9 @@ class ReminderRepository {
           _db.tasks,
           _db.events,
           _db.eventExceptions,
+          _db.boards,
+          _db.boardLists,
+          _db.boardCards,
         ]),
       )
       .map((_) {});
@@ -249,6 +252,29 @@ class ReminderRepository {
               : '$kind para as ${_hm.format(item.start)} '
                     '(em ${_minutes(s.taskMinutesBefore)})';
         }
+      case CardOccurrence(:final card, :final due):
+        final minutes = card.reminderMinutes;
+        if (!s.tasks || item.done || minutes == null) return null;
+        key = 'card:${card.syncId}';
+        final where = '${due.board.name} › ${due.list.name}';
+        if (item.allDay) {
+          // Sem horário: avisa na hora de "o dia todo" (ou 8h), tantos dias
+          // antes quanto o lembrete pede.
+          final days = minutes ~/ 1440;
+          at = _atHour(
+            DateTime(item.start.year, item.start.month, item.start.day - days),
+            s.allDayHour ?? 8,
+          );
+          body = days == 0
+              ? 'Entrega hoje · $where'
+              : 'Entrega em ${item.start.day.toString().padLeft(2, '0')}/'
+                    '${item.start.month.toString().padLeft(2, '0')} · $where';
+        } else {
+          at = item.start.subtract(Duration(minutes: minutes));
+          body = minutes == 0
+              ? 'Entrega agora (${_hm.format(item.start)}) · $where'
+              : 'Entrega ${_whenLabel(at, item.start)} · $where';
+        }
     }
     return PlannedReminder(
       id: reminderId('$key@${item.start.millisecondsSinceEpoch}'),
@@ -305,6 +331,15 @@ class ReminderRepository {
         channel: ReminderChannel.pomodoro,
       ),
     ];
+  }
+
+  /// "às 14:00" no mesmo dia; "amanhã às 14:00"; "em 05/12 às 14:00".
+  static String _whenLabel(DateTime at, DateTime due) {
+    final days = dayOf(due).difference(dayOf(at)).inDays;
+    final hm = _hm.format(due);
+    if (days == 0) return 'às $hm';
+    if (days == 1) return 'amanhã às $hm';
+    return 'em ${DateFormat('dd/MM').format(due)} às $hm';
   }
 
   static DateTime _atHour(DateTime day, int hour) =>

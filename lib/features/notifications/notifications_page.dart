@@ -66,7 +66,7 @@ class _Body extends StatelessWidget {
         Text('O que avisar', style: theme.textTheme.titleMedium),
         SwitchListTile(
           secondary: const Icon(Icons.check_circle_outline),
-          title: const Text('Tasks com data'),
+          title: const Text('Tasks e cartões com data'),
           value: s.tasks,
           onChanged: (v) => save(s.copyWith(tasks: v)),
         ),

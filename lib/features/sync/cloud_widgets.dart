@@ -119,7 +119,10 @@ class CloudGuide extends StatelessWidget {
           '7. Aqui no app, toque em "Entrar" e cole o endereço, a chave, o '
           'e-mail e a senha. Repita em cada aparelho.\n\n'
           'O plano grátis pausa o projeto depois de 7 dias sem uso. Se a '
-          'sincronização parar, entre no supabase.com e clique em "Restore".',
+          'sincronização parar, entre no supabase.com e clique em "Restore".\n\n'
+          'Já tinha criado o projeto antes dos Quadros? Para os anexos dos '
+          'cartões irem para a nuvem, rode também o "comando dos anexos" '
+          '(botão abaixo) no SQL Editor, uma vez só.',
         ),
         const SizedBox(height: Space.md),
         OutlinedButton.icon(
@@ -135,6 +138,23 @@ class CloudGuide extends StatelessWidget {
           },
           icon: const Icon(Icons.copy),
           label: const Text('Copiar comando SQL'),
+        ),
+        const SizedBox(height: Space.sm),
+        OutlinedButton.icon(
+          onPressed: () async {
+            await Clipboard.setData(
+              const ClipboardData(text: supabaseAttachmentsSql),
+            );
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                timedSnackBar(
+                  content: const Text('Comando dos anexos copiado.'),
+                ),
+              );
+            }
+          },
+          icon: const Icon(Icons.attach_file),
+          label: const Text('Copiar comando dos anexos'),
         ),
       ],
     );
