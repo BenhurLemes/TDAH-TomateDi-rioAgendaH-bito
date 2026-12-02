@@ -69,7 +69,10 @@ class _Body extends StatelessWidget {
     final tags = TagScope.maybeOf(context);
     final appearance = AppearanceScope.maybeOf(context);
     return ListView(
-      padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.xl),
+      padding: withSystemBottom(
+        context,
+        const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.xl),
+      ),
       children: [
         if (tags != null || notifications != null || appearance != null)
           const SectionLabel('Geral'),

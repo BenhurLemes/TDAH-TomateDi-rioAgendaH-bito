@@ -57,11 +57,9 @@ class TagsPage extends StatelessWidget {
           final items = snap.data!;
           if (items.isEmpty) return const _EmptyState();
           return ListView.builder(
-            padding: const EdgeInsets.fromLTRB(
-              Space.lg,
-              Space.sm,
-              Space.lg,
-              96,
+            padding: withSystemBottom(
+              context,
+              const EdgeInsets.fromLTRB(Space.lg, Space.sm, Space.lg, 96),
             ),
             itemCount: items.length,
             itemBuilder: (context, i) {

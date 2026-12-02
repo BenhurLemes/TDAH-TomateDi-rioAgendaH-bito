@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'notification_controller.dart';
+import '../../ui/widgets.dart';
 
 /// Ajustes dos avisos (notificações do sistema).
 class NotificationsPage extends StatelessWidget {
@@ -46,7 +47,7 @@ class _Body extends StatelessWidget {
     void save(ReminderSettings n) => c.saveSettings(n);
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: withSystemBottom(context, const EdgeInsets.all(16)),
       children: [
         _StatusCard(controller: c),
         if (c.autostart?.available ?? false)

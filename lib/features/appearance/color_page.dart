@@ -53,7 +53,10 @@ class _Body extends StatelessWidget {
     final intensity = tint?.intensity ?? 1.0;
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.xl),
+      padding: withSystemBottom(
+        context,
+        const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.xl),
+      ),
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../data/database.dart';
 import '../../data/tag_repository.dart';
 import '../../data/task_repository.dart';
+import '../../ui/widgets.dart';
 import '../agenda/recurrence_picker.dart';
 import '../tags/tag_widgets.dart';
 
@@ -346,12 +347,7 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
     final timeText = _time == null ? 'Sem horário' : _time!.format(context);
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(
-        16,
-        0,
-        16,
-        16 + MediaQuery.viewInsetsOf(context).bottom,
-      ),
+      padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + sheetBottomInset(context)),
       child: SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
