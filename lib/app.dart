@@ -33,7 +33,7 @@ class TdahApp extends StatelessWidget {
   /// Tags (ficam disponíveis em todo o app pelo [TagScope]).
   final TagRepository tags;
 
-  /// Sincronização por pasta (Syncthing).
+  /// Sincronização (nuvem ou pasta).
   final SyncController sync;
 
   /// Temporizador do pomodoro (fica disponível pelo [PomodoroScope]).

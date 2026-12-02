@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Internet: sincronização pela nuvem (Supabase) e atualização. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <!-- Sincronização: usar a pasta do Syncthing (fora da pasta do app). -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"

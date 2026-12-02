@@ -8,13 +8,16 @@ import '../../data/sync_repository.dart';
 ///
 /// Sincroniza ao abrir o app, ao voltar para ele, ao sair dele, alguns
 /// segundos depois de cada mudança e a cada minuto (para pegar o que chegou
-/// de outros aparelhos pelo Syncthing).
+/// de outros aparelhos pela nuvem ou pelo Syncthing).
 class SyncController extends ChangeNotifier with WidgetsBindingObserver {
   SyncController(this.repo);
 
   final SyncRepository repo;
 
   String? folder;
+
+  /// E-mail da conta da nuvem conectada (nulo = fora da nuvem).
+  String? cloudEmail;
   bool syncing = false;
   DateTime? lastSyncAt;
   String? error;
@@ -29,13 +32,21 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
   static const debounce = Duration(seconds: 3);
   static const interval = Duration(minutes: 1);
 
-  bool get enabled => folder != null;
+  bool get enabled => folder != null || cloudEmail != null;
+
+  /// O app tem a opção da nuvem (nos testes de pasta, não).
+  bool get cloudAvailable => repo.cloud != null;
+
+  Future<void> _loadMode() async {
+    folder = await repo.folder();
+    cloudEmail = await repo.cloud?.email();
+  }
 
   /// Carrega os ajustes e liga os gatilhos. Chamado uma vez, no `main`.
   Future<void> start() async {
     if (_started) return;
     _started = true;
-    folder = await repo.folder();
+    await _loadMode();
     lastSyncAt = await repo.lastSyncAt();
     WidgetsBinding.instance.addObserver(this);
     _changes = repo.localChanges().listen((_) => _schedule());
@@ -44,14 +55,47 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
     unawaited(sync());
   }
 
-  /// Troca a pasta (ou desliga, com `null`) e já sincroniza.
+  /// Troca a pasta (ou desliga, com `null`) e já sincroniza. Escolher uma
+  /// pasta sai da conta da nuvem.
   Future<void> setFolder(String? path) async {
+    if (path != null) await repo.cloud?.signOut();
     await repo.setFolder(path);
-    folder = await repo.folder();
+    await _loadMode();
     error = null;
     lastResult = null;
     notifyListeners();
     await sync();
+  }
+
+  /// Entra na conta da nuvem (deixa de usar a pasta) e já sincroniza.
+  /// Lança [SyncException] com a mensagem para a tela.
+  Future<void> signIn({
+    required String url,
+    required String apiKey,
+    required String email,
+    required String password,
+  }) async {
+    await repo.cloud!.signIn(
+      url: url,
+      apiKey: apiKey,
+      email: email,
+      password: password,
+    );
+    await repo.setFolder(null);
+    await _loadMode();
+    error = null;
+    lastResult = null;
+    notifyListeners();
+    await sync();
+  }
+
+  /// Sai da conta da nuvem. Os dados continuam aqui e na nuvem.
+  Future<void> signOut() async {
+    await repo.cloud?.signOut();
+    await _loadMode();
+    error = null;
+    lastResult = null;
+    notifyListeners();
   }
 
   void _schedule() {
@@ -74,6 +118,8 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
       lastSyncAt = await repo.lastSyncAt();
     } on SyncException catch (e) {
       error = e.message;
+      // Sessão vencida: a tela volta a mostrar "Entrar".
+      await _loadMode();
     } on Object catch (e) {
       error = 'Erro inesperado: $e';
     } finally {
