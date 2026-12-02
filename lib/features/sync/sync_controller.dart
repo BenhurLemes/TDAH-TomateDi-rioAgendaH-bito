@@ -74,12 +74,14 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
     required String apiKey,
     required String email,
     required String password,
+    bool remember = true,
   }) async {
     await repo.cloud!.signIn(
       url: url,
       apiKey: apiKey,
       email: email,
       password: password,
+      remember: remember,
     );
     await repo.setFolder(null);
     await _loadMode();
