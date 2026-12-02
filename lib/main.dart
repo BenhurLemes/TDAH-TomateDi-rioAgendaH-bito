@@ -18,6 +18,9 @@ import 'features/pomodoro/pomodoro_controller.dart';
 import 'features/tray/autostart.dart';
 import 'features/tray/desktop_tray.dart';
 import 'features/sync/sync_controller.dart';
+import 'features/update/update_checker.dart';
+import 'features/update/update_controller.dart';
+import 'features/update/update_installer.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -53,6 +56,14 @@ Future<void> main() async {
     autostart: DesktopTray.supported ? Autostart() : null,
     trayActive: tray.active,
   );
+  // Atualização pelo GitHub (Android, Windows e Linux).
+  final updatePlatform = UpdatePlatform.current;
+  final updates = updatePlatform == null
+      ? null
+      : UpdateController(
+          checker: UpdateChecker(platform: updatePlatform),
+          installer: SystemUpdateInstaller(updatePlatform),
+        );
   runApp(
     TdahApp(
       agenda: agenda,
@@ -61,9 +72,11 @@ Future<void> main() async {
       sync: sync,
       pomodoro: pomodoro,
       notifications: notifications,
+      updates: updates,
     ),
   );
   // Depois de abrir a tela: no Android 13+ pode aparecer o pedido de
   // permissão para mandar avisos.
   unawaited(notifications.start());
+  updates?.start();
 }

@@ -13,6 +13,8 @@ import '../pomodoro/pomodoro_page.dart';
 import '../sync/sync_controller.dart';
 import '../sync/sync_page.dart';
 import '../tasks/task_list_page.dart';
+import '../update/update_checker.dart';
+import '../update/update_controller.dart';
 
 /// Navegação principal: Tasks, Foco (pomodoro), Agenda, Diário e Ajustes. Barra embaixo no
 /// celular, trilho
@@ -25,6 +27,7 @@ class HomeShell extends StatefulWidget {
     required this.sync,
     required this.pomodoro,
     this.notifications,
+    this.updates,
   });
 
   final AgendaRepository agenda;
@@ -32,6 +35,7 @@ class HomeShell extends StatefulWidget {
   final SyncController sync;
   final PomodoroController pomodoro;
   final NotificationController? notifications;
+  final UpdateController? updates;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -42,6 +46,7 @@ class _HomeShellState extends State<HomeShell> {
   final _subs = <StreamSubscription<void>>[];
 
   static const _focoIndex = 1;
+  static const _ajustesIndex = 4;
   static const _destinations = [
     (Icons.check_circle_outline, Icons.check_circle, 'Tasks'),
     (Icons.timer_outlined, Icons.timer, 'Foco'),
@@ -60,6 +65,7 @@ class _HomeShellState extends State<HomeShell> {
         }),
       )
       ..add(widget.pomodoro.phaseEnded.listen(_onPhaseEnded));
+    if (widget.updates case final u?) _subs.add(u.found.listen(_onUpdateFound));
   }
 
   @override
@@ -99,6 +105,21 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
+  /// Versão nova no GitHub: recado com atalho para os Ajustes.
+  void _onUpdateFound(AppRelease release) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Versão nova do app: ${release.version}'),
+        duration: const Duration(seconds: 8),
+        action: SnackBarAction(
+          label: 'Atualizar',
+          onPressed: () => setState(() => _index = _ajustesIndex),
+        ),
+      ),
+    );
+  }
+
   /// Rótulo do Foco mostra o tempo que falta enquanto o temporizador corre.
   String _label(int i, String label) {
     final p = widget.pomodoro;
@@ -115,7 +136,11 @@ class _HomeShellState extends State<HomeShell> {
         PomodoroPage(controller: widget.pomodoro),
         AgendaPage(repo: widget.agenda),
         DiaryPage(repo: widget.diary),
-        SyncPage(controller: widget.sync, notifications: widget.notifications),
+        SyncPage(
+          controller: widget.sync,
+          notifications: widget.notifications,
+          updates: widget.updates,
+        ),
       ],
     );
     void select(int i) => setState(() => _index = i);
