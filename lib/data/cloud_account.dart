@@ -258,6 +258,10 @@ class CloudAccount implements SyncTransport {
   // SyncTransport
   // ---------------------------------------------------------------------
 
+  /// Corpo da resposta sempre como UTF-8 (emojis e acentos do diário), mesmo
+  /// se o servidor não disser o `charset`.
+  static String _utf8(http.Response res) => utf8.decode(res.bodyBytes);
+
   @override
   Future<List<RemoteSnapshot>> readOthers(String myId) async {
     _pendingSeen.clear();
@@ -266,7 +270,7 @@ class CloudAccount implements SyncTransport {
       '$table?select=device_id,device_name,updated_at'
           '&device_id=neq.${Uri.encodeQueryComponent(myId)}',
     );
-    final rows = (jsonDecode(list.body) as List).cast<Map<String, dynamic>>();
+    final rows = (jsonDecode(_utf8(list)) as List).cast<Map<String, dynamic>>();
     final changed = [
       for (final r in rows)
         if (_seen[r['device_id']] != r['updated_at']) r['device_id'] as String,
@@ -280,7 +284,7 @@ class CloudAccount implements SyncTransport {
             '&device_id=in.(${Uri.encodeQueryComponent(ids)})',
       );
       for (final r
-          in (jsonDecode(full.body) as List).cast<Map<String, dynamic>>()) {
+          in (jsonDecode(_utf8(full)) as List).cast<Map<String, dynamic>>()) {
         data[r['device_id'] as String] = jsonEncode(r['data']);
       }
     }

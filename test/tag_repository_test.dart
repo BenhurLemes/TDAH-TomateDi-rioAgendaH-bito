@@ -86,7 +86,7 @@ void main() {
     final usage = await tags.watchUsage().first;
     expect(
       {for (final u in usage) u.tag.name: u.count},
-      {'Casa': 1, 'Trabalho': 3},
+      {'Casa': 1, 'Trabalho': 2},
     );
 
     // Apagar a tag tira dos itens, mas os itens ficam.

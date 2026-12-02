@@ -316,6 +316,78 @@ void main() {
     ]);
   });
 
+  test(
+    'emoções do diário e as marcas nas páginas passam para o outro',
+    () async {
+      // As que vêm no app são as mesmas nos dois: nada duplica.
+      await roundTrip();
+      expect(
+        await b.db.select(b.db.emotions).get(),
+        hasLength(AppDatabase.defaultEmotions.length),
+      );
+
+      final entryId = await a.diary.add(body: 'saudade de casa');
+      final saudade = await a.diary.emotions.create(
+        'Saudade',
+        emoji: '🥺',
+        color: 0xFF5B7A99,
+      );
+      final calma = (await a.diary.emotions.findByName('calma'))!.id;
+      a.tick();
+      await a.diary.emotions.setFor(entryId, [saudade, calma]);
+      await roundTrip();
+
+      final entryB = (await b.allDiary()).single;
+      expect((await b.diary.emotions.of(entryB.id)).map((e) => e.name), [
+        'Calma',
+        'Saudade',
+      ]);
+      expect((await b.diary.emotions.findByName('saudade'))!.emoji, '🥺');
+
+      // Mudar no B chega no A; apagar no A sai da página no B.
+      b.tick();
+      final saudadeB = (await b.diary.emotions.findByName('saudade'))!;
+      await b.diary.emotions.update(saudadeB.id, emoji: '💭');
+      await b.sync.syncNow();
+      await a.sync.syncNow();
+      expect((await a.diary.emotions.getById(saudade))!.emoji, '💭');
+
+      a.tick();
+      await a.diary.emotions.delete(saudade);
+      await roundTrip();
+      expect((await b.diary.emotions.of(entryB.id)).map((e) => e.name), [
+        'Calma',
+      ]);
+      expect(await b.diary.emotions.findByName('saudade'), isNull);
+    },
+  );
+
+  test('página vinda de versão antiga (sem emoções) mantém as daqui', () async {
+    final entryId = await a.diary.add(body: 'antigo');
+    final calma = (await a.diary.emotions.findByName('calma'))!.id;
+    await a.diary.emotions.setFor(entryId, [calma]);
+    await roundTrip();
+    final entryB = (await b.allDiary()).single;
+
+    // B "volta" a ser uma versão antiga: edita e grava sem o campo.
+    b.tick();
+    await b.diary.update(entryB.id, body: 'antigo, editado');
+    await b.sync.syncNow();
+    final file = File(
+      '${folder.path}/${SyncRepository.subfolder}/${await b.sync.deviceId()}.json',
+    );
+    await file.writeAsString(
+      (await file.readAsString()).replaceAll(
+        RegExp(r'"emocoes": \[[^\]]*\],?'),
+        '',
+      ),
+    );
+
+    await a.sync.syncNow();
+    expect((await a.diary.getById(entryId))!.body, 'antigo, editado');
+    expect((await a.diary.emotions.of(entryId)).map((e) => e.name), ['Calma']);
+  });
+
   test('mesma tag criada nos dois aparelhos vira uma só', () async {
     await a.tags.create('Saúde');
     await b.tags.create('saúde');

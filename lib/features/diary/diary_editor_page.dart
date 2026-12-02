@@ -5,8 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/database.dart';
 import '../../data/diary_repository.dart';
-import '../../data/tag_repository.dart';
-import '../tags/tag_widgets.dart';
+import 'emotion_widgets.dart';
 
 /// O que o editor devolve para a lista.
 sealed class DiaryEditorResult {
@@ -15,8 +14,11 @@ sealed class DiaryEditorResult {
 
 /// A entrada foi apagada no editor (a lista oferece "Desfazer").
 class DiaryEntryDeleted extends DiaryEditorResult {
-  const DiaryEntryDeleted(this.entry);
+  const DiaryEntryDeleted(this.entry, {this.emotionIds = const []});
   final DiaryEntry entry;
+
+  /// Emoções que a página tinha (voltam com o "Desfazer").
+  final List<int> emotionIds;
 }
 
 /// Editor de uma entrada, em tela cheia, como um bloco de notas.
@@ -40,8 +42,9 @@ class DiaryEditorPage extends StatefulWidget {
   State<DiaryEditorPage> createState() => _DiaryEditorPageState();
 }
 
-class _DiaryEditorPageState extends State<DiaryEditorPage> with ItemTagsMixin {
+class _DiaryEditorPageState extends State<DiaryEditorPage> {
   final _controller = TextEditingController();
+  Set<int> _emotionIds = {};
   DateTime? _writtenAt;
   bool _loaded = false;
   bool _dirty = false;
@@ -50,16 +53,10 @@ class _DiaryEditorPageState extends State<DiaryEditorPage> with ItemTagsMixin {
 
   static const _saveDelay = Duration(milliseconds: 800);
 
-  @override
-  TagTarget get tagTarget => TagTarget.diary;
-
-  @override
-  int? get tagItemId => widget.entryId;
-
-  /// No diário as tags valem na hora (como o texto).
-  void _changeTags(Set<int> ids) {
-    setTagIds(ids);
-    saveTags(widget.entryId);
+  /// As emoções valem na hora (como o texto).
+  void _changeEmotions(Set<int> ids) {
+    setState(() => _emotionIds = ids);
+    widget.repo.emotions.setFor(widget.entryId, ids);
   }
 
   @override
@@ -70,8 +67,10 @@ class _DiaryEditorPageState extends State<DiaryEditorPage> with ItemTagsMixin {
 
   Future<void> _load() async {
     final entry = await widget.repo.getById(widget.entryId);
+    final emotions = await widget.repo.emotions.of(widget.entryId);
     if (!mounted) return;
     setState(() {
+      _emotionIds = {for (final e in emotions) e.id};
       _controller.text = entry?.body ?? '';
       _writtenAt = entry?.writtenAt ?? DateTime.now();
       _loaded = true;
@@ -134,12 +133,20 @@ class _DiaryEditorPageState extends State<DiaryEditorPage> with ItemTagsMixin {
     await _flush();
     final entry = await widget.repo.getById(widget.entryId);
     if (entry == null) return;
+    final emotions = await widget.repo.emotions.of(entry.id);
     _deleted = true;
     await widget.repo.delete(entry.id);
     if (!mounted) return;
     // Entrada nova e vazia some sem aviso; as outras ganham "Desfazer".
     final silent = widget.isNew && entry.body.trim().isEmpty;
-    Navigator.of(context).pop(silent ? null : DiaryEntryDeleted(entry));
+    Navigator.of(context).pop(
+      silent
+          ? null
+          : DiaryEntryDeleted(
+              entry,
+              emotionIds: [for (final e in emotions) e.id],
+            ),
+    );
   }
 
   @override
@@ -222,9 +229,10 @@ class _DiaryEditorPageState extends State<DiaryEditorPage> with ItemTagsMixin {
                         alignment: Alignment.centerLeft,
                         child: Padding(
                           padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                          child: TagSelector(
-                            selected: tagIds,
-                            onChanged: _changeTags,
+                          child: EmotionSelector(
+                            repo: widget.repo.emotions,
+                            selected: _emotionIds,
+                            onChanged: _changeEmotions,
                           ),
                         ),
                       ),

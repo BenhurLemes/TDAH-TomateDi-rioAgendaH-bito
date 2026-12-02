@@ -209,6 +209,44 @@ class DiaryTags extends Table {
   Set<Column> get primaryKey => {entryId, tagId};
 }
 
+/// Emoção que dá para marcar numa página do diário ("como eu estava").
+///
+/// Separada das tags de propósito: as tags organizam tasks e eventos; as
+/// emoções são só do diário. O app já vem com algumas
+/// ([AppDatabase.defaultEmotions]) e dá para criar, mudar e apagar.
+@DataClassName('Emotion')
+@TableIndex(name: 'emotions_sync_id', columns: {#syncId}, unique: true)
+class Emotions extends Table {
+  IntColumn get id => integer().autoIncrement()();
+
+  /// Código do item na sincronização (igual em todos os aparelhos).
+  TextColumn get syncId => text().clientDefault(newSyncId)();
+  TextColumn get name => text().withLength(min: 1, max: 40)();
+
+  /// Emoji que aparece antes do nome (vazio = só a bolinha da cor).
+  TextColumn get emoji => text().withDefault(const Constant(''))();
+
+  /// Cor ARGB.
+  IntColumn get color => integer().withDefault(const Constant(0xFF5B7A99))();
+
+  /// Ordem na lista (as novas vão para o fim).
+  RealColumn get position => real().withDefault(const Constant(0))();
+
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+}
+
+/// Emoções marcadas em cada página do diário.
+class DiaryEmotions extends Table {
+  IntColumn get entryId =>
+      integer().references(DiaryEntries, #id, onDelete: KeyAction.cascade)();
+  IntColumn get emotionId =>
+      integer().references(Emotions, #id, onDelete: KeyAction.cascade)();
+
+  @override
+  Set<Column> get primaryKey => {entryId, emotionId};
+}
+
 // ---------------------------------------------------------------------------
 // Quadros (estilo Trello): quadro → listas (colunas) → cartões.
 //
@@ -380,7 +418,7 @@ class CardAttachments extends Table {
 class SyncTombstones extends Table {
   TextColumn get syncId => text()();
 
-  /// `task`, `event`, `diary`, `tag` ou uma parte dos quadros (`quadro`,
+  /// `task`, `event`, `diary`, `tag`, `emocao` ou uma parte dos quadros (`quadro`,
   /// `lista`, `etiqueta`, `cartao`, `checklist`, `item`, `comentario`,
   /// `historico`, `anexo`).
   TextColumn get kind => text()();
@@ -412,6 +450,8 @@ class Settings extends Table {
     Settings,
     DiaryEntries,
     DiaryTags,
+    Emotions,
+    DiaryEmotions,
     Boards,
     BoardLists,
     BoardLabels,
@@ -429,11 +469,14 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'tdah_app'));
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-    onCreate: (m) => m.createAll(),
+    onCreate: (m) async {
+      await m.createAll();
+      await _seedEmotions();
+    },
     onUpgrade: (m, from, to) async {
       if (from < 2) {
         // Agenda: eventos e rotina nas tasks. Só adiciona, nada é apagado.
@@ -526,11 +569,103 @@ class AppDatabase extends _$AppDatabase {
           await m.createIndex(i);
         }
       }
+      if (from < 8) {
+        // Emoções do diário, separadas das tags. Só adiciona: as ligações
+        // antigas do diário com tags ficam guardadas (só não aparecem mais).
+        await m.createTable(emotions);
+        await customStatement('DROP INDEX IF EXISTS emotions_sync_id');
+        await m.createIndex(emotionsSyncId);
+        await m.createTable(diaryEmotions);
+        await _seedEmotions();
+        await _emotionsFromDiaryTags();
+      }
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
     },
   );
+
+  /// Emoções que já vêm no app: nome, emoji e cor.
+  static const defaultEmotions = <(String, String, int)>[
+    ('Alegria', '😊', 0xFFE0A100),
+    ('Gratidão', '🙏', 0xFF2E9E6A),
+    ('Calma', '😌', 0xFF2E9E8F),
+    ('Animação', '🤩', 0xFFD45D8C),
+    ('Orgulho', '💪', 0xFF3F7FBF),
+    ('Cansaço', '😴', 0xFF6D7A86),
+    ('Ansiedade', '😰', 0xFF8E5BC9),
+    ('Tristeza', '😢', 0xFF5B7A99),
+    ('Medo', '😨', 0xFF8E5BC9),
+    ('Solidão', '🥺', 0xFF5B7A99),
+    ('Frustração', '😤', 0xFF8D6E63),
+    ('Raiva', '😠', 0xFFE5533D),
+  ];
+
+  /// Data das emoções que vêm no app: antiga de propósito, para qualquer
+  /// mudança feita pela pessoa (ou apagar) vencer na sincronização.
+  static final defaultEmotionsDate = DateTime.utc(2026);
+
+  /// Código de sincronização de uma emoção pelo nome: o mesmo em todos os
+  /// aparelhos (assim as que vêm no app não viram duplicadas).
+  static String emotionSyncId(String name) =>
+      deriveSyncId('emocao', name.trim().toLowerCase());
+
+  Future<void> _seedEmotions() async {
+    for (final (i, (name, emoji, color)) in defaultEmotions.indexed) {
+      await into(emotions).insert(
+        EmotionsCompanion.insert(
+          syncId: Value(emotionSyncId(name)),
+          name: name,
+          emoji: Value(emoji),
+          color: Value(color),
+          position: Value(i.toDouble()),
+          createdAt: Value(defaultEmotionsDate),
+          updatedAt: Value(defaultEmotionsDate),
+        ),
+        mode: InsertMode.insertOrIgnore,
+      );
+    }
+  }
+
+  /// Quem já usava tags no diário: cada tag de uma página vira uma emoção
+  /// com o mesmo nome e cor (ou a emoção do app com esse nome), e a página
+  /// fica com ela. As tags continuam existindo nas tasks e eventos.
+  Future<void> _emotionsFromDiaryTags() async {
+    final used = await customSelect(
+      'SELECT DISTINCT t.id AS id, t.name AS name, t.color AS color, '
+      't.updated_at AS updated_at FROM tags t '
+      'JOIN diary_tags d ON d.tag_id = t.id',
+    ).get();
+    var position = defaultEmotions.length.toDouble();
+    for (final r in used) {
+      final name = r.read<String>('name').trim();
+      final syncId = emotionSyncId(name);
+      var emotion = await (select(
+        emotions,
+      )..where((e) => e.syncId.equals(syncId))).getSingleOrNull();
+      if (emotion == null) {
+        final stamp = r.read<DateTime>('updated_at');
+        await into(emotions).insert(
+          EmotionsCompanion.insert(
+            syncId: Value(syncId),
+            name: name.length > 40 ? name.substring(0, 40) : name,
+            color: Value(r.read<int>('color')),
+            position: Value(position++),
+            createdAt: Value(stamp),
+            updatedAt: Value(stamp),
+          ),
+        );
+        emotion = await (select(
+          emotions,
+        )..where((e) => e.syncId.equals(syncId))).getSingle();
+      }
+      await customStatement(
+        'INSERT OR IGNORE INTO diary_emotions (entry_id, emotion_id) '
+        'SELECT entry_id, ? FROM diary_tags WHERE tag_id = ?',
+        [emotion.id, r.read<int>('id')],
+      );
+    }
+  }
 
   /// Lê um ajuste salvo.
   Future<String?> getSetting(String key) async => (await (select(

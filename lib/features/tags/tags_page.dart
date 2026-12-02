@@ -21,7 +21,7 @@ class TagsPage extends StatelessWidget {
           n == 0
               ? 'Ela não está em nenhum item.'
               : 'Ela sai de $n ${n == 1 ? 'item' : 'itens'}. '
-                    'As tasks, eventos e entradas continuam lá.',
+                    'As tasks e eventos continuam lá.',
         ),
         actions: [
           TextButton(
@@ -112,7 +112,7 @@ class _EmptyState extends StatelessWidget {
       title: 'Nenhuma tag ainda.',
       message:
           'Crie tags como "trabalho", "saúde" ou "casa" para marcar tasks, '
-          'eventos e o diário.',
+          'eventos. (O diário tem as emoções dele.)',
     );
   }
 }

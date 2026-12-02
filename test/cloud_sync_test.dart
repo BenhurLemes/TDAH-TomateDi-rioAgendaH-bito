@@ -96,13 +96,16 @@ class FakeSupabase {
         return ids.contains(device);
       }
 
-      return http.Response(
-        jsonEncode([
-          for (final MapEntry(:key, :value) in rows.entries)
-            if (key.$1 == user && keep(key.$2))
-              {for (final f in fields) f: value[f]},
-        ]),
+      return http.Response.bytes(
+        utf8.encode(
+          jsonEncode([
+            for (final MapEntry(:key, :value) in rows.entries)
+              if (key.$1 == user && keep(key.$2))
+                {for (final f in fields) f: value[f]},
+          ]),
+        ),
         200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
       );
     }
     final body = jsonDecode(req.body) as Map<String, dynamic>;
