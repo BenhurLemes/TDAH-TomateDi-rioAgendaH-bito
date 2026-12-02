@@ -13,9 +13,10 @@ import '../update/update_card.dart';
 import '../update/update_controller.dart';
 import '../../ui/app_theme.dart';
 import '../../ui/widgets.dart';
+import 'cloud_widgets.dart';
 import 'sync_controller.dart';
 
-/// Ajustes: tags, avisos, atualização e sincronização por pasta (Syncthing).
+/// Ajustes: tags, avisos, atualização e sincronização (nuvem ou pasta).
 class SyncPage extends StatelessWidget {
   const SyncPage({
     super.key,
@@ -107,15 +108,26 @@ class _Body extends StatelessWidget {
         ],
         const SectionLabel('Sincronização'),
         Text(
-          'Para ver as mesmas tasks, eventos, diário e tags no celular e no '
-          'computador, '
-          'use o Syncthing para manter uma pasta igual nos aparelhos e '
-          'escolha essa pasta aqui, em cada um deles.',
+          c.cloudAvailable
+              ? 'Para ver as mesmas tasks, eventos, diário e tags no celular e '
+                    'no computador, entre com a mesma conta da nuvem em cada '
+                    'aparelho. Tudo continua salvo no aparelho (funciona sem '
+                    'internet); a nuvem só faz a troca.'
+              : 'Para ver as mesmas tasks, eventos, diário e tags no celular e '
+                    'no computador, use o Syncthing para manter uma pasta '
+                    'igual nos aparelhos e escolha essa pasta aqui, em cada '
+                    'um deles.',
           style: theme.textTheme.bodyMedium?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
           ),
         ),
         const SizedBox(height: Space.md),
+        if (c.cloudAvailable) ...[
+          CloudCard(controller: c),
+          const SizedBox(height: Space.sm),
+          const CloudGuide(),
+          const SectionLabel('Ou por pasta (Syncthing)'),
+        ],
         Card(
           margin: EdgeInsets.zero,
           child: Padding(
@@ -128,7 +140,10 @@ class _Body extends StatelessWidget {
                   leading: const Icon(Icons.folder_outlined),
                   title: const Text('Pasta'),
                   subtitle: Text(
-                    c.folder ?? 'Nenhuma: os dados ficam só neste aparelho',
+                    c.folder ??
+                        (c.cloudEmail != null
+                            ? 'Nenhuma: usando a nuvem'
+                            : 'Nenhuma: os dados ficam só neste aparelho'),
                   ),
                 ),
                 Wrap(
@@ -139,14 +154,14 @@ class _Body extends StatelessWidget {
                       onPressed: () => _pickFolder(context),
                       icon: const Icon(Icons.folder_open),
                       label: Text(
-                        c.enabled ? 'Trocar pasta' : 'Escolher pasta',
+                        c.folder != null ? 'Trocar pasta' : 'Escolher pasta',
                       ),
                     ),
                     OutlinedButton(
                       onPressed: () => _typeFolder(context),
                       child: const Text('Digitar caminho'),
                     ),
-                    if (c.enabled)
+                    if (c.folder != null)
                       TextButton(
                         onPressed: () => _stop(context),
                         child: const Text('Parar de sincronizar'),
@@ -190,11 +205,15 @@ class _Body extends StatelessWidget {
             const SizedBox(height: 8),
             const SectionLabel('Outros aparelhos'),
             if (result.devices.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 8),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Text(
-                  'Nenhum ainda. Escolha a mesma pasta no outro aparelho e '
-                  'confira se o Syncthing está compartilhando ela.',
+                  c.cloudEmail != null
+                      ? 'Nenhum ainda. Entre com a mesma conta no outro '
+                            'aparelho.'
+                      : 'Nenhum ainda. Escolha a mesma pasta no outro '
+                            'aparelho e confira se o Syncthing está '
+                            'compartilhando ela.',
                 ),
               ),
             for (final d in result.devices)
@@ -204,7 +223,7 @@ class _Body extends StatelessWidget {
                 title: Text(d.name),
                 subtitle: d.writtenAt == null
                     ? null
-                    : Text('Gravou em ${_when.format(d.writtenAt!)}'),
+                    : Text('Enviou em ${_when.format(d.writtenAt!)}'),
               ),
             for (final w in result.warnings)
               ListTile(

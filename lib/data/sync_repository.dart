@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:drift/drift.dart';
 
+import 'cloud_account.dart';
 import 'database.dart';
 import 'tag_repository.dart';
 
@@ -42,23 +43,32 @@ class SyncException implements Exception {
   String toString() => message;
 }
 
-/// Sincroniza tasks, eventos, o diário e as tags por uma pasta comum (ex.: Syncthing).
+/// Sincroniza tasks, eventos, o diário e as tags pela nuvem (Supabase) ou por
+/// uma pasta comum (ex.: Syncthing).
 ///
 /// Como funciona:
-/// - cada aparelho grava só o seu arquivo `TDAH-sync/<aparelho>.json`, com
-///   tudo o que ele tem (inclusive as marcas de apagado). Ninguém escreve no
-///   arquivo do outro, então o Syncthing nunca cria cópias em conflito;
-/// - ao sincronizar, lê os arquivos dos outros e junta item por item pelo
+/// - cada aparelho grava só a sua cópia (`TDAH-sync/<aparelho>.json` na
+///   pasta, ou a linha dele na tabela `tdah_sync` da nuvem), com tudo o que
+///   ele tem (inclusive as marcas de apagado). Ninguém escreve na cópia do
+///   outro, então nunca há conflito de arquivo;
+/// - ao sincronizar, lê as cópias dos outros e junta item por item pelo
 ///   `syncId`: vale a versão com `updatedAt` mais recente. Uma marca de
 ///   apagado vence uma edição do mesmo instante;
 /// - o banco SQLite nunca vai para a pasta (copiar um banco aberto pode
 ///   corrompê-lo).
 class SyncRepository {
-  SyncRepository(this._db, {DateTime Function()? clock, String? deviceName})
-    : _clock = clock ?? DateTime.now,
-      _deviceName = deviceName ?? _defaultDeviceName();
+  SyncRepository(
+    this._db, {
+    DateTime Function()? clock,
+    String? deviceName,
+    this.cloud,
+  }) : _clock = clock ?? DateTime.now,
+       _deviceName = deviceName ?? _defaultDeviceName();
 
   final AppDatabase _db;
+
+  /// Conta na nuvem (Supabase). Nula = só a pasta (ex.: nos testes).
+  final CloudAccount? cloud;
   final DateTime Function() _clock;
   final String _deviceName;
 
@@ -105,80 +115,72 @@ class SyncRepository {
     ]),
   );
 
-  /// Lê os outros aparelhos, junta com os dados daqui e grava o arquivo
-  /// deste aparelho.
+  /// Lê os outros aparelhos, junta com os dados daqui e grava a cópia deste
+  /// aparelho (na nuvem, se a conta estiver conectada; senão, na pasta).
   Future<SyncResult> syncNow() async {
-    final path = await folder();
-    if (path == null) {
-      throw const SyncException('Escolha a pasta de sincronização primeiro.');
-    }
-    final root = Directory(path);
-    if (!await root.exists()) {
-      throw SyncException('A pasta "$path" não existe mais.');
-    }
-    final dir = Directory('${root.path}${Platform.pathSeparator}$subfolder');
+    final transport = await _transport();
     final myId = await deviceId();
 
     final remotes = <_Snapshot>[];
     final devices = <SyncDevice>[];
     final warnings = <String>[];
-    try {
-      await dir.create(recursive: true);
-      await for (final entity in dir.list()) {
-        if (entity is! File) continue;
-        final name = entity.uri.pathSegments.last;
-        // Só arquivos de aparelho. Cópias de conflito do Syncthing
-        // (`*.sync-conflict-*`) e temporários ficam de fora.
-        if (!name.endsWith('.json') || name.contains('sync-conflict')) {
+    final applied = <RemoteSnapshot>[];
+    for (final remote in await transport.readOthers(myId)) {
+      final content = remote.content;
+      if (content == null) {
+        // Nuvem: nada mudou desde a última junção.
+        devices.add(
+          SyncDevice(
+            id: remote.label,
+            name: remote.deviceName ?? remote.label,
+            writtenAt: remote.writtenAt,
+          ),
+        );
+        continue;
+      }
+      try {
+        final json = jsonDecode(content) as Map<String, dynamic>;
+        if ((json['formato'] as int) > formatVersion) {
+          warnings.add(
+            '${remote.label}: feito por uma versão mais nova do app. '
+            'Atualize este aparelho.',
+          );
           continue;
         }
-        if (name == '$myId.json') continue;
-        try {
-          final json =
-              jsonDecode(await entity.readAsString()) as Map<String, dynamic>;
-          if ((json['formato'] as int) > formatVersion) {
-            warnings.add(
-              '$name: feito por uma versão mais nova do app. '
-              'Atualize este aparelho.',
-            );
-            continue;
-          }
-          final snap = _Snapshot.fromJson(json);
-          // Confere cada item antes de mexer no banco.
-          snap.tasks.forEach(_taskCompanion);
-          for (final e in snap.events) {
-            _eventCompanion(e);
-            (e['skipped'] as List).cast<int>().toList();
-          }
-          snap.diary.forEach(_diaryCompanion);
-          snap.tags.forEach(_tagCompanion);
-          for (final item in [...snap.tasks, ...snap.events, ...snap.diary]) {
-            _tagIdsOf(item);
-          }
-          remotes.add(snap);
-          devices.add(
-            SyncDevice(
-              id: snap.deviceId,
-              name: snap.deviceName,
-              writtenAt: await entity.lastModified(),
-            ),
-          );
-        } on Object {
-          // Pode estar no meio de uma cópia: tenta de novo na próxima.
-          warnings.add('Não consegui ler $name agora.');
+        final snap = _Snapshot.fromJson(json);
+        // Confere cada item antes de mexer no banco.
+        snap.tasks.forEach(_taskCompanion);
+        for (final e in snap.events) {
+          _eventCompanion(e);
+          (e['skipped'] as List).cast<int>().toList();
         }
+        snap.diary.forEach(_diaryCompanion);
+        snap.tags.forEach(_tagCompanion);
+        for (final item in [...snap.tasks, ...snap.events, ...snap.diary]) {
+          _tagIdsOf(item);
+        }
+        remotes.add(snap);
+        applied.add(remote);
+        devices.add(
+          SyncDevice(
+            id: snap.deviceId,
+            name: snap.deviceName,
+            writtenAt: remote.writtenAt,
+          ),
+        );
+      } on Object {
+        // Pode estar no meio de uma cópia: tenta de novo na próxima.
+        warnings.add('Não consegui ler ${remote.label} agora.');
       }
-    } on FileSystemException catch (e) {
-      throw SyncException(_fsMessage(e, path));
     }
 
     final received = await _merge(remotes);
-
-    try {
-      await _writeOwn(dir, myId);
-    } on FileSystemException catch (e) {
-      throw SyncException(_fsMessage(e, path));
+    for (final r in applied) {
+      r.onApplied?.call();
     }
+
+    await transport.writeOwn(myId, _deviceName, await _ownContent(myId));
+    transport.committed();
     await _db.setSetting(
       _lastSyncKey,
       _clock().millisecondsSinceEpoch.toString(),
@@ -187,12 +189,17 @@ class SyncRepository {
     return SyncResult(received: received, devices: devices, warnings: warnings);
   }
 
-  static String _fsMessage(FileSystemException e, String path) {
-    final denied =
-        e.osError?.errorCode == 13 || e.osError?.errorCode == 5; // EACCES
-    return denied
-        ? 'Sem permissão para usar a pasta "$path".'
-        : 'Erro ao usar a pasta "$path": ${e.message}';
+  /// Nuvem quando a conta está conectada; senão, a pasta escolhida.
+  Future<SyncTransport> _transport() async {
+    final account = cloud;
+    if (account != null && await account.signedIn()) return account;
+    final path = await folder();
+    if (path == null) {
+      throw const SyncException(
+        'Entre na conta da nuvem ou escolha a pasta de sincronização primeiro.',
+      );
+    }
+    return FolderTransport(path);
   }
 
   // ---------------------------------------------------------------------
@@ -503,7 +510,9 @@ class SyncRepository {
     );
   }
 
-  Future<void> _writeOwn(Directory dir, String myId) async {
+  /// O JSON com tudo o que este aparelho tem (ordem fixa: o mesmo conteúdo
+  /// gera sempre o mesmo texto).
+  Future<String> _ownContent(String myId) async {
     final local = await _readLocal();
     String sortedBy(Map<String, dynamic> m) => m['syncId'] as String;
     final tasks = [for (final v in local.tasks.values) v.record!]
@@ -517,7 +526,7 @@ class SyncRepository {
     final tombs = local.tombstones.values.toList()
       ..sort((a, b) => a.syncId.compareTo(b.syncId));
 
-    final content = const JsonEncoder.withIndent(' ').convert({
+    return const JsonEncoder.withIndent(' ').convert({
       'formato': formatVersion,
       'aparelho': {'id': myId, 'nome': _deviceName},
       'tasks': tasks,
@@ -533,14 +542,6 @@ class SyncRepository {
           },
       ],
     });
-
-    final file = File('${dir.path}${Platform.pathSeparator}$myId.json');
-    // Nada mudou: não regrava (evita tráfego à toa no Syncthing).
-    if (await file.exists() && await file.readAsString() == content) return;
-    // Grava num temporário e renomeia, para ninguém ler o arquivo pela metade.
-    final tmp = File('${dir.path}${Platform.pathSeparator}.$myId.json.tmp');
-    await tmp.writeAsString(content, flush: true);
-    await tmp.rename(file.path);
   }
 
   // ---------------------------------------------------------------------
@@ -686,6 +687,115 @@ class SyncRepository {
     } on Object {
       return os;
     }
+  }
+}
+
+/// Cópia de outro aparelho, como chegou do meio de troca.
+class RemoteSnapshot {
+  const RemoteSnapshot({
+    required this.label,
+    this.content,
+    this.deviceName,
+    this.writtenAt,
+    this.onApplied,
+  });
+
+  /// Nome do arquivo ou do aparelho (para avisos).
+  final String label;
+
+  /// O JSON. Nulo = igual ao da última junção (não precisa juntar de novo).
+  final String? content;
+  final String? deviceName;
+  final DateTime? writtenAt;
+
+  /// Chamado depois que a cópia foi juntada ao banco.
+  final void Function()? onApplied;
+}
+
+/// Meio de troca entre os aparelhos: a nuvem ([CloudAccount]) ou a pasta
+/// ([FolderTransport]).
+abstract class SyncTransport {
+  /// Cópias dos outros aparelhos. Lança [SyncException].
+  Future<List<RemoteSnapshot>> readOthers(String myId);
+
+  /// Grava a cópia deste aparelho. Lança [SyncException].
+  Future<void> writeOwn(String myId, String deviceName, String content);
+
+  /// A sincronização terminou bem.
+  void committed() {}
+}
+
+/// Pasta comum (Syncthing): um arquivo `TDAH-sync/<aparelho>.json` por
+/// aparelho.
+class FolderTransport extends SyncTransport {
+  FolderTransport(this.path);
+
+  final String path;
+
+  Directory get _dir => Directory(
+    '${Directory(path).path}${Platform.pathSeparator}'
+    '${SyncRepository.subfolder}',
+  );
+
+  @override
+  Future<List<RemoteSnapshot>> readOthers(String myId) async {
+    if (!await Directory(path).exists()) {
+      throw SyncException('A pasta "$path" não existe mais.');
+    }
+    final out = <RemoteSnapshot>[];
+    try {
+      await _dir.create(recursive: true);
+      await for (final entity in _dir.list()) {
+        if (entity is! File) continue;
+        final name = entity.uri.pathSegments.last;
+        // Só arquivos de aparelho. Cópias de conflito do Syncthing
+        // (`*.sync-conflict-*`) e temporários ficam de fora.
+        if (!name.endsWith('.json') || name.contains('sync-conflict')) {
+          continue;
+        }
+        if (name == '$myId.json') continue;
+        var content = '';
+        DateTime? writtenAt;
+        try {
+          content = await entity.readAsString();
+          writtenAt = await entity.lastModified();
+        } on Object {
+          // Fica vazio: vira aviso e tenta de novo na próxima.
+        }
+        out.add(
+          RemoteSnapshot(label: name, content: content, writtenAt: writtenAt),
+        );
+      }
+    } on FileSystemException catch (e) {
+      throw SyncException(_fsMessage(e, path));
+    }
+    return out;
+  }
+
+  @override
+  Future<void> writeOwn(String myId, String deviceName, String content) async {
+    try {
+      final dir = _dir;
+      await dir.create(recursive: true);
+      final file = File('${dir.path}${Platform.pathSeparator}$myId.json');
+      // Nada mudou: não regrava (evita tráfego à toa no Syncthing).
+      if (await file.exists() && await file.readAsString() == content) return;
+      // Grava num temporário e renomeia, para ninguém ler o arquivo pela
+      // metade.
+      final tmp = File('${dir.path}${Platform.pathSeparator}.$myId.json.tmp');
+      await tmp.writeAsString(content, flush: true);
+      await tmp.rename(file.path);
+    } on FileSystemException catch (e) {
+      throw SyncException(_fsMessage(e, path));
+    }
+  }
+
+  static String _fsMessage(FileSystemException e, String path) {
+    final denied =
+        e.osError?.errorCode == 13 || e.osError?.errorCode == 5; // EACCES
+    return denied
+        ? 'Sem permissão para usar a pasta "$path".'
+        : 'Erro ao usar a pasta "$path": ${e.message}';
   }
 }
 

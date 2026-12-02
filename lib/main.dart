@@ -9,6 +9,7 @@ import 'data/database.dart';
 import 'data/diary_repository.dart';
 import 'data/pomodoro_repository.dart';
 import 'data/reminder_repository.dart';
+import 'data/cloud_account.dart';
 import 'data/sync_repository.dart';
 import 'data/tag_repository.dart';
 import 'data/task_repository.dart';
@@ -26,7 +27,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('pt_BR');
   final db = AppDatabase();
-  final sync = SyncController(SyncRepository(db));
+  final sync = SyncController(SyncRepository(db, cloud: CloudAccount(db)));
   await sync.start();
   final tasks = TaskRepository(db);
   final pomodoro = PomodoroController(PomodoroRepository(db, tasks));
