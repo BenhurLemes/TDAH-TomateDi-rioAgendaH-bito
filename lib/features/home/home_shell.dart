@@ -15,6 +15,7 @@ import '../sync/sync_page.dart';
 import '../tasks/task_list_page.dart';
 import '../update/update_checker.dart';
 import '../update/update_controller.dart';
+import '../../ui/widgets.dart';
 
 /// Navegação principal: Tasks, Foco (pomodoro), Agenda, Diário e Ajustes. Barra embaixo no
 /// celular, trilho
@@ -93,7 +94,7 @@ class _HomeShellState extends State<HomeShell> {
     final messenger = ScaffoldMessenger.of(context);
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(
-      SnackBar(
+      timedSnackBar(
         content: Text(text),
         action: _index == _focoIndex
             ? null
@@ -109,7 +110,7 @@ class _HomeShellState extends State<HomeShell> {
   void _onUpdateFound(AppRelease release) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
+      timedSnackBar(
         content: Text('Versão nova do app: ${release.version}'),
         duration: const Duration(seconds: 8),
         action: SnackBarAction(
