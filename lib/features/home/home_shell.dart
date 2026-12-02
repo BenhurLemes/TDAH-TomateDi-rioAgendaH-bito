@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../data/agenda_repository.dart';
 import '../../data/diary_repository.dart';
 import '../agenda/agenda_page.dart';
+import '../boards/boards_page.dart';
 import '../diary/diary_page.dart';
 import '../notifications/notification_controller.dart';
 import '../pomodoro/pomodoro_controller.dart';
@@ -17,7 +18,8 @@ import '../update/update_checker.dart';
 import '../update/update_controller.dart';
 import '../../ui/widgets.dart';
 
-/// Navegação principal: Tasks, Foco (pomodoro), Agenda, Diário e Ajustes. Barra embaixo no
+/// Navegação principal: Tasks, Quadros, Foco (pomodoro), Agenda, Diário e
+/// Ajustes. Barra embaixo no
 /// celular, trilho
 /// lateral em telas largas (Windows/Linux).
 class HomeShell extends StatefulWidget {
@@ -46,10 +48,11 @@ class _HomeShellState extends State<HomeShell> {
   int _index = 0;
   final _subs = <StreamSubscription<void>>[];
 
-  static const _focoIndex = 1;
-  static const _ajustesIndex = 4;
+  static const _focoIndex = 2;
+  static const _ajustesIndex = 5;
   static const _destinations = [
     (Icons.check_circle_outline, Icons.check_circle, 'Tasks'),
+    (Icons.view_kanban_outlined, Icons.view_kanban, 'Quadros'),
     (Icons.timer_outlined, Icons.timer, 'Foco'),
     (Icons.calendar_month_outlined, Icons.calendar_month, 'Agenda'),
     (Icons.menu_book_outlined, Icons.menu_book, 'Diário'),
@@ -134,6 +137,7 @@ class _HomeShellState extends State<HomeShell> {
       index: _index,
       children: [
         TaskListPage(repo: widget.agenda.tasks),
+        BoardsPage(repo: widget.agenda.boards),
         PomodoroPage(controller: widget.pomodoro),
         AgendaPage(repo: widget.agenda),
         DiaryPage(repo: widget.diary),

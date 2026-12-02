@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:drift/drift.dart';
 
+import 'attachment_store.dart';
 import 'cloud_account.dart';
 import 'database.dart';
 import 'tag_repository.dart';
@@ -62,6 +63,7 @@ class SyncRepository {
     DateTime Function()? clock,
     String? deviceName,
     this.cloud,
+    this.files,
   }) : _clock = clock ?? DateTime.now,
        _deviceName = deviceName ?? _defaultDeviceName();
 
@@ -69,6 +71,10 @@ class SyncRepository {
 
   /// Conta na nuvem (Supabase). Nula = só a pasta (ex.: nos testes).
   final CloudAccount? cloud;
+
+  /// Pasta dos anexos dos cartões. Nula = os arquivos não viajam (só os
+  /// dados de cada anexo).
+  final AttachmentStore? files;
   final DateTime Function() _clock;
   final String _deviceName;
 
@@ -112,6 +118,16 @@ class SyncRepository {
       _db.eventTags,
       _db.diaryTags,
       _db.syncTombstones,
+      _db.boards,
+      _db.boardLists,
+      _db.boardLabels,
+      _db.boardCards,
+      _db.boardCardLabels,
+      _db.cardChecklists,
+      _db.checklistItems,
+      _db.cardComments,
+      _db.cardActivities,
+      _db.cardAttachments,
     ]),
   );
 
@@ -159,6 +175,9 @@ class SyncRepository {
         for (final item in [...snap.tasks, ...snap.events, ...snap.diary]) {
           _tagIdsOf(item);
         }
+        for (final list in snap.boardParts.values) {
+          list.forEach(_checkPart);
+        }
         remotes.add(snap);
         applied.add(remote);
         devices.add(
@@ -181,6 +200,7 @@ class SyncRepository {
 
     await transport.writeOwn(myId, _deviceName, await _ownContent(myId));
     transport.committed();
+    if (files != null) warnings.addAll(await _syncFiles(transport, files!));
     await _db.setSetting(
       _lastSyncKey,
       _clock().millisecondsSinceEpoch.toString(),
@@ -215,6 +235,9 @@ class SyncRepository {
     final bestEvents = <String, _Version>{};
     final bestDiary = <String, _Version>{};
     final bestTags = <String, _Version>{};
+    final bestParts = {
+      for (final p in _boardParts) p.kind: <String, _Version>{},
+    };
     for (final snap in remotes) {
       for (final r in snap.tasks) {
         _keepBest(bestTasks, _Version.row(r));
@@ -228,13 +251,20 @@ class SyncRepository {
       for (final r in snap.tags) {
         _keepBest(bestTags, _Version.row(r));
       }
+      for (final snapPart in _boardParts) {
+        for (final r in snap.boardParts[snapPart.kind] ?? const []) {
+          _keepBest(bestParts[snapPart.kind]!, _Version.row(r));
+        }
+      }
       for (final t in snap.tombstones) {
-        final target = switch (t.kind) {
-          'event' => bestEvents,
-          'diary' => bestDiary,
-          'tag' => bestTags,
-          _ => bestTasks,
-        };
+        final target =
+            bestParts[t.kind] ??
+            switch (t.kind) {
+              'event' => bestEvents,
+              'diary' => bestDiary,
+              'tag' => bestTags,
+              _ => bestTasks,
+            };
         _keepBest(target, _Version.deleted(t.syncId, t.deletedAt));
       }
     }
@@ -421,8 +451,291 @@ class SyncRepository {
       }
       await link(TagTarget.diary, id, r);
     }
+
+    changed += await _mergeBoards(local, bestParts);
     return changed;
   });
+
+  // ---------------------------------------------------------------------
+  // Quadros
+  // ---------------------------------------------------------------------
+
+  TableInfo<Table, dynamic> _tableNamed(String name) =>
+      _db.allTables.firstWhere((t) => t.actualTableName == name);
+
+  /// `syncId → id` de uma tabela dos quadros.
+  Future<Map<String, int>> _idsBySync(String table) async => {
+    for (final r
+        in await _db
+            .customSelect(
+              'SELECT id, sync_id FROM $table',
+              readsFrom: {_tableNamed(table)},
+            )
+            .get())
+      r.read<String>('sync_id'): r.read<int>('id'),
+  };
+
+  /// Junta as partes dos quadros, dos pais para os filhos. Um filho cujo
+  /// pai não existe aqui (apagado neste aparelho) não entra.
+  Future<int> _mergeBoards(
+    _Local local,
+    Map<String, Map<String, _Version>> best,
+  ) async {
+    var changed = 0;
+    final appliedCards = <Map<String, dynamic>>[];
+    for (final part in _boardParts) {
+      final table = _tableNamed(part.table);
+      final columns = {for (final c in table.$columns) c.$name};
+      final parentIds = part.parentKind == null
+          ? const <String, int>{}
+          : await _idsBySync(_partOf(part.parentKind!).table);
+      for (final remote in best[part.kind]!.values) {
+        final row = local.boardParts[part.kind]![remote.syncId];
+        final tomb = local.tombstones[remote.syncId];
+        if (!_remoteWins(remote, row, tomb)) continue;
+        if (remote.deleted) {
+          changed++;
+          if (row != null) {
+            await _db.customUpdate(
+              'DELETE FROM ${part.table} WHERE sync_id = ?',
+              variables: [Variable(remote.syncId)],
+              updates: {table},
+              updateKind: UpdateKind.delete,
+            );
+          }
+          await _db.markDeleted(remote.syncId, part.kind, remote.stamp);
+          continue;
+        }
+        final r = remote.record!;
+        int? parentId;
+        if (part.parentColumn != null) {
+          parentId = parentIds[r['pai']];
+          if (parentId == null) continue;
+        }
+        changed++;
+        await _deleteTomb(remote.syncId);
+        final values = <String, Object?>{
+          for (final MapEntry(:key, :value)
+              in (r['campos'] as Map<String, dynamic>).entries)
+            if (columns.contains(key) && !_reservedColumns.contains(key))
+              key: value,
+          'updated_at': (r['updatedAt'] as int) ~/ 1000,
+          'sync_id': remote.syncId,
+          if (part.parentColumn != null) part.parentColumn!: parentId,
+        };
+        final names = values.keys.toList();
+        final vars = [for (final n in names) Variable(values[n])];
+        if (row == null) {
+          await _db.customInsert(
+            'INSERT INTO ${part.table} (${names.join(', ')}) '
+            'VALUES (${List.filled(names.length, '?').join(', ')})',
+            variables: vars,
+            updates: {table},
+          );
+        } else {
+          await _db.customUpdate(
+            'UPDATE ${part.table} SET '
+            '${names.map((n) => '$n = ?').join(', ')} WHERE sync_id = ?',
+            variables: [...vars, Variable(remote.syncId)],
+            updates: {table},
+            updateKind: UpdateKind.update,
+          );
+        }
+        if (part.kind == 'cartao') appliedCards.add(r);
+      }
+    }
+
+    // Ligações dos cartões: capa, task e etiquetas (depois que tudo existe).
+    if (appliedCards.isNotEmpty) {
+      final attachments = await _idsBySync('card_attachments');
+      final labels = await _idsBySync('board_labels');
+      final tasks = {
+        for (final t in await _db.select(_db.tasks).get()) t.syncId: t.id,
+      };
+      final cards = await _idsBySync('board_cards');
+      for (final r in appliedCards) {
+        final id = cards[r['syncId']];
+        if (id == null) continue;
+        final refs = (r['refs'] as Map?) ?? const {};
+        await (_db.update(_db.boardCards)..where((c) => c.id.equals(id))).write(
+          BoardCardsCompanion(
+            coverAttachmentId: Value(attachments[refs['capa']]),
+            taskId: Value(tasks[refs['task']]),
+          ),
+        );
+        await (_db.delete(
+          _db.boardCardLabels,
+        )..where((x) => x.cardId.equals(id))).go();
+        for (final s in _tagIdsOf(r)) {
+          final label = labels[s];
+          if (label == null) continue;
+          await _db
+              .into(_db.boardCardLabels)
+              .insert(
+                BoardCardLabelsCompanion.insert(cardId: id, labelId: label),
+                mode: InsertMode.insertOrIgnore,
+              );
+        }
+      }
+    }
+
+    // Filhos cujo pai foi apagado em outro aparelho (enquanto eles eram
+    // criados aqui) saem também, com a marca de apagado.
+    final now = _clock();
+    for (final part in _boardParts) {
+      final parent = part.parentKind;
+      if (parent == null) continue;
+      final parentTable = _partOf(parent).table;
+      final table = _tableNamed(part.table);
+      final orphans = await _db
+          .customSelect(
+            'SELECT sync_id FROM ${part.table} WHERE ${part.parentColumn} '
+            'NOT IN (SELECT id FROM $parentTable)',
+            readsFrom: {table},
+          )
+          .get();
+      for (final o in orphans) {
+        final syncId = o.read<String>('sync_id');
+        await _db.customUpdate(
+          'DELETE FROM ${part.table} WHERE sync_id = ?',
+          variables: [Variable(syncId)],
+          updates: {table},
+          updateKind: UpdateKind.delete,
+        );
+        await _db.markDeleted(syncId, part.kind, now);
+      }
+    }
+    await _db.customUpdate(
+      'UPDATE board_cards SET cover_attachment_id = NULL '
+      'WHERE cover_attachment_id IS NOT NULL '
+      'AND cover_attachment_id NOT IN (SELECT id FROM card_attachments)',
+      updates: {_db.boardCards},
+    );
+    return changed;
+  }
+
+  /// Linhas das partes dos quadros como JSON (`campos` são os valores
+  /// crus das colunas; as ligações viram `syncId`).
+  Future<Map<String, Map<String, _Version>>> _readBoardParts() async {
+    final syncOf = <String, Map<int, String>>{};
+    final rowsOf = <String, List<Map<String, Object?>>>{};
+    for (final part in _boardParts) {
+      final rows = [
+        for (final r
+            in await _db
+                .customSelect(
+                  'SELECT * FROM ${part.table}',
+                  readsFrom: {_tableNamed(part.table)},
+                )
+                .get())
+          r.data,
+      ];
+      rowsOf[part.kind] = rows;
+      syncOf[part.kind] = {
+        for (final r in rows) r['id']! as int: r['sync_id']! as String,
+      };
+    }
+    final taskSync = {
+      for (final t in await _db.select(_db.tasks).get()) t.id: t.syncId,
+    };
+    final cardLabels = <int, List<String>>{};
+    for (final l in await _db.select(_db.boardCardLabels).get()) {
+      final s = syncOf['etiqueta']![l.labelId];
+      if (s != null) (cardLabels[l.cardId] ??= []).add(s);
+    }
+
+    final out = <String, Map<String, _Version>>{};
+    for (final part in _boardParts) {
+      final map = out[part.kind] = <String, _Version>{};
+      for (final row in rowsOf[part.kind]!) {
+        final record = <String, dynamic>{
+          'syncId': row['sync_id'],
+          'updatedAt': (row['updated_at']! as int) * 1000,
+          if (part.parentColumn != null)
+            'pai': syncOf[part.parentKind]![row[part.parentColumn]],
+          'campos': {
+            for (final MapEntry(:key, :value) in row.entries)
+              if (!_reservedColumns.contains(key) && key != part.parentColumn)
+                key: value,
+          },
+          if (part.kind == 'cartao') ...{
+            'refs': {
+              'capa': syncOf['anexo']![row['cover_attachment_id']],
+              'task': taskSync[row['task_id']],
+            },
+            'tags': [...?cardLabels[row['id']]]..sort(),
+          },
+        };
+        map[record['syncId'] as String] = _Version.row(record);
+      }
+    }
+    return out;
+  }
+
+  /// Confere uma parte dos quadros vinda de fora antes de mexer no banco.
+  static void _checkPart(Map<String, dynamic> r) {
+    r['syncId'] as String;
+    r['updatedAt'] as int;
+    r['campos'] as Map<String, dynamic>;
+    r['pai'] as String?;
+    _tagIdsOf(r);
+  }
+
+  // ---------------------------------------------------------------------
+  // Arquivos dos anexos
+  // ---------------------------------------------------------------------
+
+  /// Envia os anexos que só existem aqui, baixa os que faltam aqui e tira
+  /// do meio de troca os que foram apagados. Erros viram avisos (os dados
+  /// já foram sincronizados).
+  Future<List<String>> _syncFiles(
+    SyncTransport transport,
+    AttachmentStore store,
+  ) async {
+    try {
+      final remote = await transport.listFiles();
+      var failed = 0;
+      for (final a in await _db.select(_db.cardAttachments).get()) {
+        final name = AttachmentStore.storedName(a.syncId, a.name);
+        final file = await store.fileFor(a.syncId, a.name);
+        try {
+          final here = await file.exists();
+          if (here && !remote.contains(name)) {
+            await transport.putFile(name, file);
+          } else if (!here && remote.contains(name)) {
+            await transport.getFile(name, file);
+          }
+        } on SyncException {
+          rethrow;
+        } on Object {
+          failed++;
+        }
+      }
+      final deleted = {
+        for (final t in await (_db.select(
+          _db.syncTombstones,
+        )..where((t) => t.kind.equals('anexo'))).get())
+          t.syncId,
+      };
+      final gone = [
+        for (final n in remote)
+          if (deleted.contains(n.split('.').first)) n,
+      ];
+      if (gone.isNotEmpty) await transport.deleteFiles(gone);
+      return [
+        if (failed > 0)
+          failed == 1
+              ? 'Um anexo não foi enviado ou baixado agora. Tento de novo na '
+                    'próxima.'
+              : '$failed anexos não foram enviados ou baixados agora. Tento '
+                    'de novo na próxima.',
+      ];
+    } on SyncException catch (e) {
+      return ['Anexos: ${e.message}'];
+    } on Object {
+      return ['Anexos: não consegui trocar os arquivos agora.'];
+    }
+  }
 
   static void _keepBest(Map<String, _Version> map, _Version v) {
     final current = map[v.syncId];
@@ -507,6 +820,7 @@ class SyncRepository {
           t.syncId: _Version.deleted(t.syncId, t.deletedAt),
       },
       tombstoneKinds: {for (final t in tombs) t.syncId: t.kind},
+      boardParts: await _readBoardParts(),
     );
   }
 
@@ -525,6 +839,11 @@ class SyncRepository {
       ..sort((a, b) => sortedBy(a).compareTo(sortedBy(b)));
     final tombs = local.tombstones.values.toList()
       ..sort((a, b) => a.syncId.compareTo(b.syncId));
+    final parts = {
+      for (final p in _boardParts)
+        p.key: [for (final v in local.boardParts[p.kind]!.values) v.record!]
+          ..sort((a, b) => sortedBy(a).compareTo(sortedBy(b))),
+    };
 
     return const JsonEncoder.withIndent(' ').convert({
       'formato': formatVersion,
@@ -533,6 +852,7 @@ class SyncRepository {
       'eventos': events,
       'diario': diary,
       'tags': tagList,
+      'quadros': parts,
       'apagados': [
         for (final t in tombs)
           {
@@ -723,6 +1043,18 @@ abstract class SyncTransport {
 
   /// A sincronização terminou bem.
   void committed() {}
+
+  /// Anexos: nomes dos arquivos guardados no meio de troca.
+  Future<Set<String>> listFiles();
+
+  /// Envia um anexo. Lança [SyncException].
+  Future<void> putFile(String name, File file);
+
+  /// Baixa um anexo para [dest]. Falso se ele não existe lá.
+  Future<bool> getFile(String name, File dest);
+
+  /// Tira anexos apagados do meio de troca.
+  Future<void> deleteFiles(Iterable<String> names);
 }
 
 /// Pasta comum (Syncthing): um arquivo `TDAH-sync/<aparelho>.json` por
@@ -790,6 +1122,59 @@ class FolderTransport extends SyncTransport {
     }
   }
 
+  /// Anexos ficam em `TDAH-sync/anexos/`.
+  Directory get _files =>
+      Directory('${_dir.path}${Platform.pathSeparator}anexos');
+
+  File _fileNamed(String name) =>
+      File('${_files.path}${Platform.pathSeparator}$name');
+
+  @override
+  Future<Set<String>> listFiles() async {
+    try {
+      if (!await _files.exists()) return {};
+      return {
+        await for (final e in _files.list())
+          if (e is File &&
+              !e.uri.pathSegments.last.startsWith('.') &&
+              !e.uri.pathSegments.last.contains('sync-conflict'))
+            e.uri.pathSegments.last,
+      };
+    } on FileSystemException catch (e) {
+      throw SyncException(_fsMessage(e, path));
+    }
+  }
+
+  @override
+  Future<void> putFile(String name, File file) async {
+    try {
+      await _files.create(recursive: true);
+      final tmp = File('${_files.path}${Platform.pathSeparator}.$name.tmp');
+      await file.copy(tmp.path);
+      await tmp.rename(_fileNamed(name).path);
+    } on FileSystemException catch (e) {
+      throw SyncException(_fsMessage(e, path));
+    }
+  }
+
+  @override
+  Future<bool> getFile(String name, File dest) async {
+    final src = _fileNamed(name);
+    if (!await src.exists()) return false;
+    final tmp = File('${dest.path}.tmp');
+    await src.copy(tmp.path);
+    await tmp.rename(dest.path);
+    return true;
+  }
+
+  @override
+  Future<void> deleteFiles(Iterable<String> names) async {
+    for (final n in names) {
+      final f = _fileNamed(n);
+      if (await f.exists()) await f.delete();
+    }
+  }
+
   static String _fsMessage(FileSystemException e, String path) {
     final denied =
         e.osError?.errorCode == 13 || e.osError?.errorCode == 5; // EACCES
@@ -837,8 +1222,11 @@ class _Local {
     required this.tags,
     required this.tombstones,
     required this.tombstoneKinds,
+    required this.boardParts,
   });
 
+  /// Partes dos quadros: tipo (`quadro`, `cartao`…) → `syncId` → versão.
+  final Map<String, Map<String, _Version>> boardParts;
   final Map<String, _Version> tasks;
   final Map<String, _Version> events;
   final Map<String, _Version> diary;
@@ -865,6 +1253,7 @@ class _Snapshot {
     required this.diary,
     required this.tags,
     required this.tombstones,
+    required this.boardParts,
   });
 
   factory _Snapshot.fromJson(Map<String, dynamic> json) {
@@ -879,6 +1268,11 @@ class _Snapshot {
       events: list('eventos'),
       diary: list('diario'),
       tags: list('tags'),
+      boardParts: {
+        for (final p in _boardParts)
+          p.kind: (((json['quadros'] as Map?)?[p.key] as List?) ?? const [])
+              .cast<Map<String, dynamic>>(),
+      },
       tombstones: [
         for (final t in list('apagados'))
           _Tomb(
@@ -898,4 +1292,96 @@ class _Snapshot {
   final List<Map<String, dynamic>> diary;
   final List<Map<String, dynamic>> tags;
   final List<_Tomb> tombstones;
+  final Map<String, List<Map<String, dynamic>>> boardParts;
 }
+
+/// Uma parte dos quadros na sincronização (tabela, tipo da marca de apagado
+/// e chave no JSON). A ordem da lista importa: pais antes dos filhos.
+class _BoardPart {
+  const _BoardPart(
+    this.kind,
+    this.key,
+    this.table, {
+    this.parentColumn,
+    this.parentKind,
+  });
+
+  final String kind;
+  final String key;
+  final String table;
+  final String? parentColumn;
+  final String? parentKind;
+}
+
+const _boardParts = [
+  _BoardPart('quadro', 'quadros', 'boards'),
+  _BoardPart(
+    'lista',
+    'listas',
+    'board_lists',
+    parentColumn: 'board_id',
+    parentKind: 'quadro',
+  ),
+  _BoardPart(
+    'etiqueta',
+    'etiquetas',
+    'board_labels',
+    parentColumn: 'board_id',
+    parentKind: 'quadro',
+  ),
+  _BoardPart(
+    'cartao',
+    'cartoes',
+    'board_cards',
+    parentColumn: 'list_id',
+    parentKind: 'lista',
+  ),
+  _BoardPart(
+    'checklist',
+    'checklists',
+    'card_checklists',
+    parentColumn: 'card_id',
+    parentKind: 'cartao',
+  ),
+  _BoardPart(
+    'item',
+    'itens',
+    'checklist_items',
+    parentColumn: 'checklist_id',
+    parentKind: 'checklist',
+  ),
+  _BoardPart(
+    'comentario',
+    'comentarios',
+    'card_comments',
+    parentColumn: 'card_id',
+    parentKind: 'cartao',
+  ),
+  _BoardPart(
+    'historico',
+    'historico',
+    'card_activities',
+    parentColumn: 'card_id',
+    parentKind: 'cartao',
+  ),
+  _BoardPart(
+    'anexo',
+    'anexos',
+    'card_attachments',
+    parentColumn: 'card_id',
+    parentKind: 'cartao',
+  ),
+];
+
+_BoardPart _partOf(String kind) =>
+    _boardParts.firstWhere((p) => p.kind == kind);
+
+/// Colunas que não viajam em `campos`: o id é só deste aparelho e as
+/// ligações com outros itens vão como `syncId`.
+const _reservedColumns = {
+  'id',
+  'sync_id',
+  'updated_at',
+  'cover_attachment_id',
+  'task_id',
+};

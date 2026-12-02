@@ -2,6 +2,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/agenda_repository.dart';
+import '../boards/card_page.dart';
 import '../tasks/task_editor_sheet.dart';
 import '../../ui/app_theme.dart';
 import '../../ui/widgets.dart';
@@ -147,6 +148,25 @@ class _AgendaPageState extends State<AgendaPage> {
         if (result == EditorResult.deleted && mounted) {
           _showUndo('Task apagada', () => widget.repo.tasks.restore(task));
         }
+      case CardOccurrence(:final card):
+        await openCard(context, widget.repo.boards, card.id);
+    }
+  }
+
+  Future<void> _toggle(AgendaItem item, bool done) async {
+    switch (item) {
+      case TaskOccurrence():
+        await _toggleTask(item, done);
+      case CardOccurrence(:final card):
+        await widget.repo.boards.setDueDone(card.id, done);
+        if (done && mounted) {
+          _showUndo(
+            'Entrega feita! 🎉',
+            () => widget.repo.boards.setDueDone(card.id, false),
+          );
+        }
+      case EventOccurrence():
+        break;
     }
   }
 
@@ -205,7 +225,7 @@ class _AgendaPageState extends State<AgendaPage> {
                         byDay: byDay,
                         onSelect: (d) => setState(() => _selected = d),
                         onOpen: _open,
-                        onToggle: _toggleTask,
+                        onToggle: _toggle,
                       ),
               ),
             ],
@@ -239,7 +259,7 @@ class _AgendaPageState extends State<AgendaPage> {
       day: _selected,
       items: byDay[_selected] ?? const [],
       onOpen: _open,
-      onToggle: _toggleTask,
+      onToggle: _toggle,
       onAddTask: _newTask,
     );
     return LayoutBuilder(
@@ -539,7 +559,9 @@ class _MonthGrid extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: style?.copyWith(
-                  decoration: item is TaskOccurrence && item.done
+                  decoration:
+                      (item is TaskOccurrence && item.done) ||
+                          (item is CardOccurrence && item.done)
                       ? TextDecoration.lineThrough
                       : null,
                 ),
@@ -566,7 +588,7 @@ class _DayPanel extends StatelessWidget {
   final DateTime day;
   final List<AgendaItem> items;
   final ValueChanged<AgendaItem> onOpen;
-  final void Function(TaskOccurrence, bool) onToggle;
+  final void Function(AgendaItem, bool) onToggle;
   final VoidCallback onAddTask;
 
   @override
@@ -627,9 +649,9 @@ class _DayPanel extends StatelessWidget {
                       AgendaItemTile(
                         item: item,
                         onTap: () => onOpen(item),
-                        onToggle: item is TaskOccurrence
-                            ? (v) => onToggle(item, v)
-                            : null,
+                        onToggle: item is EventOccurrence
+                            ? null
+                            : (v) => onToggle(item, v),
                       ),
                   ],
                 ),
@@ -657,7 +679,7 @@ class _WeekList extends StatelessWidget {
   final Map<DateTime, List<AgendaItem>> byDay;
   final ValueChanged<DateTime> onSelect;
   final ValueChanged<AgendaItem> onOpen;
-  final void Function(TaskOccurrence, bool) onToggle;
+  final void Function(AgendaItem, bool) onToggle;
 
   @override
   Widget build(BuildContext context) {
@@ -745,9 +767,9 @@ class _WeekList extends StatelessWidget {
                     AgendaItemTile(
                       item: item,
                       onTap: () => onOpen(item),
-                      onToggle: item is TaskOccurrence
-                          ? (v) => onToggle(item, v)
-                          : null,
+                      onToggle: item is EventOccurrence
+                          ? null
+                          : (v) => onToggle(item, v),
                     ),
                 ],
               );

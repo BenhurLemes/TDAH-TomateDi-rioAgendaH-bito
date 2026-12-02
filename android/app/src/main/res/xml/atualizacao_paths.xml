@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Atualização: o APK baixado fica em cache/atualizacao/. -->
+<!-- Atualização: o APK baixado fica em cache/atualizacao/.
+     Quadros: os anexos dos cartões ficam em files/anexos/ (abrir com outro app). -->
 <paths>
     <cache-path name="atualizacao" path="atualizacao/" />
+    <files-path name="anexos" path="anexos/" />
 </paths>

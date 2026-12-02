@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 
+import 'board_repository.dart';
 import 'database.dart';
 import 'task_repository.dart';
 
@@ -48,6 +49,22 @@ class TaskOccurrence extends AgendaItem {
   bool get done => !projected && task.completedAt != null;
 }
 
+/// Cartão de um quadro com data de entrega (sem task ligada: com task, a
+/// agenda mostra a task).
+class CardOccurrence extends AgendaItem {
+  const CardOccurrence(this.due);
+
+  final DueCard due;
+  BoardCard get card => due.card;
+  @override
+  DateTime get start => due.card.dueAt!;
+  @override
+  bool get allDay => !due.card.dueHasTime;
+  @override
+  String get title => due.card.title;
+  bool get done => due.card.dueDone;
+}
+
 /// Como apagar um evento que se repete.
 enum DeleteScope {
   /// Só a ocorrência escolhida.
@@ -64,14 +81,22 @@ DateTime dayOf(DateTime d) => DateTime(d.year, d.month, d.day);
 
 /// Eventos da agenda e a visão do calendário (eventos + tasks).
 class AgendaRepository {
-  AgendaRepository(this._db, this._tasks, {DateTime Function()? clock})
-    : _clock = clock ?? DateTime.now;
+  AgendaRepository(
+    this._db,
+    this._tasks, {
+    DateTime Function()? clock,
+    BoardRepository? boards,
+  }) : _clock = clock ?? DateTime.now,
+       boards = boards ?? BoardRepository(_db, _tasks, clock: clock);
 
   final AppDatabase _db;
   final TaskRepository _tasks;
   final DateTime Function() _clock;
 
   TaskRepository get tasks => _tasks;
+
+  /// Quadros: cartões com entrega também aparecem na agenda.
+  final BoardRepository boards;
 
   /// Itens de cada dia em `[from, to)`, já ordenados (dia inteiro primeiro,
   /// depois por horário). Atualiza sozinho quando eventos ou tasks mudam.
@@ -85,6 +110,9 @@ class AgendaRepository {
         _db.events,
         _db.eventExceptions,
         _db.tasks,
+        _db.boards,
+        _db.boardLists,
+        _db.boardCards,
       ]),
     );
     await for (final _ in updates) {
@@ -141,6 +169,11 @@ class AgendaRepository {
       }
     }
 
+    // Cartões dos quadros com data de entrega.
+    for (final d in await boards.dueBetween(dayOf(from), to)) {
+      if (!d.card.dueAt!.isBefore(from)) items.add(CardOccurrence(d));
+    }
+
     final byDay = <DateTime, List<AgendaItem>>{};
     for (final item in items) {
       (byDay[dayOf(item.start)] ??= []).add(item);
@@ -156,8 +189,13 @@ class AgendaRepository {
     final c = a.start.compareTo(b.start);
     if (c != 0) return c;
     // Eventos antes de tasks no mesmo horário.
-    if (a is EventOccurrence && b is TaskOccurrence) return -1;
-    if (a is TaskOccurrence && b is EventOccurrence) return 1;
+    int rank(AgendaItem i) => switch (i) {
+      EventOccurrence() => 0,
+      TaskOccurrence() => 1,
+      CardOccurrence() => 2,
+    };
+    final r = rank(a).compareTo(rank(b));
+    if (r != 0) return r;
     return a.title.compareTo(b.title);
   }
 

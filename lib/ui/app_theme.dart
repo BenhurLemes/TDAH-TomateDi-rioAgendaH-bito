@@ -460,3 +460,10 @@ ThemeData buildAppTheme([AppPalette p = AppPalette.standard]) {
     ),
   );
 }
+
+/// Cores com significado que não mudam com a cor do app (feito, atenção).
+/// As telas pegam pelo `ColorScheme`, como as outras.
+extension StatusColors on ColorScheme {
+  Color get success => AppColors.success;
+  Color get warning => AppColors.warning;
+}

@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
+import 'attachment_store.dart';
 import 'database.dart';
 import 'sync_repository.dart';
 
@@ -43,6 +44,36 @@ end;
 drop trigger if exists tdah_sync_hora on public.tdah_sync;
 create trigger tdah_sync_hora before insert or update on public.tdah_sync
   for each row execute function public.tdah_sync_hora();
+
+-- Anexos dos cartões (Quadros): arquivos guardados no Storage, numa pasta
+-- por usuário (só o dono lê e grava). Limite de 25 MB por arquivo.
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('tdah-anexos', 'tdah-anexos', false, 26214400)
+on conflict (id) do nothing;
+
+drop policy if exists "tdah_anexos_dono" on storage.objects;
+create policy "tdah_anexos_dono" on storage.objects
+  for all to authenticated
+  using (bucket_id = 'tdah-anexos'
+    and (storage.foldername(name))[1] = (select auth.uid())::text)
+  with check (bucket_id = 'tdah-anexos'
+    and (storage.foldername(name))[1] = (select auth.uid())::text);
+''';
+
+/// Só a parte nova do SQL (anexos dos Quadros), para quem já rodou o
+/// comando da sincronização antes.
+const supabaseAttachmentsSql = '''
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('tdah-anexos', 'tdah-anexos', false, 26214400)
+on conflict (id) do nothing;
+
+drop policy if exists "tdah_anexos_dono" on storage.objects;
+create policy "tdah_anexos_dono" on storage.objects
+  for all to authenticated
+  using (bucket_id = 'tdah-anexos'
+    and (storage.foldername(name))[1] = (select auth.uid())::text)
+  with check (bucket_id = 'tdah-anexos'
+    and (storage.foldername(name))[1] = (select auth.uid())::text);
 ''';
 
 /// Conta na nuvem (Supabase): entra com e-mail e senha e troca os dados dos
@@ -61,6 +92,7 @@ class CloudAccount implements SyncTransport {
   final DateTime Function() _clock;
 
   static const table = 'tdah_sync';
+  static const bucket = 'tdah-anexos';
   static const _urlKey = 'nuvem.url';
   static const _apiKeyKey = 'nuvem.chave';
   static const _emailKey = 'nuvem.email';
@@ -309,25 +341,10 @@ class CloudAccount implements SyncTransport {
     String? body,
     String? prefer,
   }) async {
-    final (base, key) = await savedProject();
-    if (base == null || key == null || !await signedIn()) {
-      throw const SyncException('Entre na conta da nuvem primeiro.');
-    }
-    Future<http.Response> call(String token) => _send(() {
-      final req = http.Request(method, Uri.parse('$base/rest/v1/$path'))
-        ..headers.addAll(_headers(key, token));
+    final res = await _authed(method, 'rest/v1/$path', (req) {
       if (prefer != null) req.headers['Prefer'] = prefer;
       if (body != null) req.body = body;
-      return _client.send(req).then(http.Response.fromStream);
     });
-
-    var res = await call(await _token(base, key));
-    if (res.statusCode == 401) {
-      // Token vencido antes da hora (ex.: relógio errado): renova e tenta
-      // de novo uma vez.
-      _accessToken = null;
-      res = await call(await _token(base, key));
-    }
     if (res.statusCode >= 200 && res.statusCode < 300) return res;
     final code = _errorCode(res);
     if (code == 'PGRST205' || code == '42P01' || res.statusCode == 404) {
@@ -343,6 +360,133 @@ class CloudAccount implements SyncTransport {
       );
     }
     throw SyncException('A nuvem respondeu com erro (${res.statusCode}).');
+  }
+
+  /// Faz um pedido autenticado (`path` a partir do endereço do projeto);
+  /// renova o token e tenta de novo uma vez se ele vencer antes da hora.
+  Future<http.Response> _authed(
+    String method,
+    String path,
+    void Function(http.Request req) fill,
+  ) async {
+    final (base, key) = await savedProject();
+    if (base == null || key == null || !await signedIn()) {
+      throw const SyncException('Entre na conta da nuvem primeiro.');
+    }
+    Future<http.Response> call(String token) => _send(() {
+      final req = http.Request(method, Uri.parse('$base/$path'))
+        ..headers.addAll(_headers(key, token));
+      fill(req);
+      return _client.send(req).then(http.Response.fromStream);
+    });
+
+    var res = await call(await _token(base, key));
+    if (res.statusCode == 401) {
+      // Token vencido antes da hora (ex.: relógio errado): renova e tenta
+      // de novo uma vez.
+      _accessToken = null;
+      res = await call(await _token(base, key));
+    }
+    return res;
+  }
+
+  // ---------------------------------------------------------------------
+  // Anexos (Supabase Storage)
+  // ---------------------------------------------------------------------
+
+  Future<String> _userFolder() async {
+    final user = await _db.getSetting(_userKey);
+    if (user == null) {
+      throw const SyncException('Entre na conta da nuvem de novo.');
+    }
+    return user;
+  }
+
+  static String _enc(String name) => Uri.encodeComponent(name);
+
+  /// Erro do Storage com mensagem para a tela.
+  static SyncException _storageError(http.Response res) {
+    final text = res.body.toLowerCase();
+    if (text.contains('bucket not found') ||
+        res.statusCode == 403 ||
+        text.contains('row-level security')) {
+      return const SyncException(
+        'Os anexos precisam do comando SQL novo no Supabase (Ajustes > Como '
+        'criar o projeto > copiar o comando dos anexos).',
+      );
+    }
+    if (res.statusCode == 413 || text.contains('maximum allowed size')) {
+      return const SyncException('Um anexo é grande demais para a nuvem.');
+    }
+    return SyncException('A nuvem recusou um anexo (erro ${res.statusCode}).');
+  }
+
+  @override
+  Future<Set<String>> listFiles() async {
+    final folder = await _userFolder();
+    final out = <String>{};
+    for (var offset = 0; ; offset += 1000) {
+      final res = await _authed('POST', 'storage/v1/object/list/$bucket', (r) {
+        r.body = jsonEncode({
+          'prefix': folder,
+          'limit': 1000,
+          'offset': offset,
+          'sortBy': {'column': 'name', 'order': 'asc'},
+        });
+      });
+      if (res.statusCode != 200) throw _storageError(res);
+      final rows = (jsonDecode(res.body) as List).cast<Map<String, dynamic>>();
+      for (final r in rows) {
+        // Pastas vêm com `id` nulo.
+        if (r['id'] != null) out.add(r['name'] as String);
+      }
+      if (rows.length < 1000) return out;
+    }
+  }
+
+  @override
+  Future<void> putFile(String name, File file) async {
+    final folder = await _userFolder();
+    final bytes = await file.readAsBytes();
+    final res = await _authed(
+      'POST',
+      'storage/v1/object/$bucket/$folder/${_enc(name)}',
+      (r) {
+        r.headers['Content-Type'] = AttachmentStore.mimeOf(name);
+        r.headers['x-upsert'] = 'true';
+        r.bodyBytes = bytes;
+      },
+    );
+    if (res.statusCode != 200) throw _storageError(res);
+  }
+
+  @override
+  Future<bool> getFile(String name, File dest) async {
+    final folder = await _userFolder();
+    final res = await _authed(
+      'GET',
+      'storage/v1/object/authenticated/$bucket/$folder/${_enc(name)}',
+      (_) {},
+    );
+    if (res.statusCode == 400 || res.statusCode == 404) return false;
+    if (res.statusCode != 200) throw _storageError(res);
+    final tmp = File('${dest.path}.tmp');
+    await tmp.writeAsBytes(res.bodyBytes, flush: true);
+    await tmp.rename(dest.path);
+    return true;
+  }
+
+  @override
+  Future<void> deleteFiles(Iterable<String> names) async {
+    final list = names.toList();
+    if (list.isEmpty) return;
+    final folder = await _userFolder();
+    final res = await _authed('DELETE', 'storage/v1/object/$bucket', (r) {
+      r.body = jsonEncode({
+        'prefixes': [for (final n in list) '$folder/$n'],
+      });
+    });
+    if (res.statusCode != 200) throw _storageError(res);
   }
 
   /// Token de acesso válido (renova com o refresh token se vencido).

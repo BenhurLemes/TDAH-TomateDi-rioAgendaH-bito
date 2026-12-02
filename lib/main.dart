@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import 'app.dart';
 import 'data/agenda_repository.dart';
 import 'data/appearance_repository.dart';
+import 'data/attachment_store.dart';
+import 'data/board_repository.dart';
 import 'data/database.dart';
 import 'data/diary_repository.dart';
 import 'data/pomodoro_repository.dart';
@@ -29,12 +31,20 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('pt_BR');
   final db = AppDatabase();
-  final sync = SyncController(SyncRepository(db, cloud: CloudAccount(db)));
+  // Anexos dos cartões dos quadros (a sincronização leva os arquivos junto).
+  final files = AttachmentStore();
+  final sync = SyncController(
+    SyncRepository(db, cloud: CloudAccount(db), files: files),
+  );
   await sync.start();
   final tasks = TaskRepository(db);
   final pomodoro = PomodoroController(PomodoroRepository(db, tasks));
   await pomodoro.load();
-  final agenda = AgendaRepository(db, tasks);
+  final agenda = AgendaRepository(
+    db,
+    tasks,
+    boards: BoardRepository(db, tasks, files: files),
+  );
   final appearance = AppearanceController(AppearanceRepository(db));
   await appearance.load();
   // Linux: ícone na bandeja para o app seguir rodando (e avisando) com a

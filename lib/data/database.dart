@@ -209,6 +209,170 @@ class DiaryTags extends Table {
   Set<Column> get primaryKey => {entryId, tagId};
 }
 
+// ---------------------------------------------------------------------------
+// Quadros (estilo Trello): quadro → listas (colunas) → cartões.
+//
+// Sem chave estrangeira entre eles de propósito (como em `Tasks.parentId`):
+// quem apaga os filhos junto é o [BoardRepository], deixando a marca de
+// apagado de cada um para a sincronização. A ordem dentro de uma lista é um
+// número real ([BoardCards.position]): mover um cartão muda só ele.
+// ---------------------------------------------------------------------------
+
+/// Um quadro: um projeto, com as suas colunas e etiquetas.
+@DataClassName('Board')
+@TableIndex(name: 'boards_sync_id', columns: {#syncId}, unique: true)
+class Boards extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get syncId => text().clientDefault(newSyncId)();
+  TextColumn get name => text().withLength(min: 1, max: 100)();
+
+  /// Cor ARGB do quadro (faixa na lista de quadros e itens na agenda).
+  IntColumn get color => integer().withDefault(const Constant(0xFF3F7FBF))();
+  RealColumn get position => real().withDefault(const Constant(0))();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+}
+
+/// Uma lista (coluna) de um quadro, como "A fazer", "Fazendo" e "Feito".
+@DataClassName('BoardList')
+@TableIndex(name: 'board_lists_sync_id', columns: {#syncId}, unique: true)
+@TableIndex(name: 'board_lists_board', columns: {#boardId})
+class BoardLists extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get syncId => text().clientDefault(newSyncId)();
+  IntColumn get boardId => integer()();
+  TextColumn get name => text().withLength(min: 1, max: 100)();
+  RealColumn get position => real().withDefault(const Constant(0))();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+}
+
+/// Etiqueta colorida de um quadro (cada quadro tem as suas; nome opcional).
+@DataClassName('BoardLabel')
+@TableIndex(name: 'board_labels_sync_id', columns: {#syncId}, unique: true)
+class BoardLabels extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get syncId => text().clientDefault(newSyncId)();
+  IntColumn get boardId => integer()();
+  TextColumn get name => text().withDefault(const Constant(''))();
+  IntColumn get color => integer()();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+}
+
+/// Um cartão (uma demanda) dentro de uma lista.
+@DataClassName('BoardCard')
+@TableIndex(name: 'board_cards_sync_id', columns: {#syncId}, unique: true)
+@TableIndex(name: 'board_cards_list', columns: {#listId})
+@TableIndex(name: 'board_cards_due', columns: {#dueAt})
+class BoardCards extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get syncId => text().clientDefault(newSyncId)();
+  IntColumn get listId => integer()();
+  TextColumn get title => text().withLength(min: 1, max: 300)();
+  TextColumn get description => text().withDefault(const Constant(''))();
+  RealColumn get position => real().withDefault(const Constant(0))();
+
+  /// Data de entrega (prazo). Nulo = sem prazo.
+  DateTimeColumn get dueAt => dateTime().nullable()();
+  BoolColumn get dueHasTime => boolean().withDefault(const Constant(true))();
+
+  /// Entrega marcada como feita.
+  BoolColumn get dueDone => boolean().withDefault(const Constant(false))();
+
+  /// Lembrete: quantos minutos antes da entrega avisar. Nulo = sem aviso.
+  IntColumn get reminderMinutes => integer().nullable()();
+
+  /// Capa: uma cor ARGB ou um anexo de imagem ([CardAttachments.id]).
+  IntColumn get coverColor => integer().nullable()();
+  IntColumn get coverAttachmentId => integer().nullable()();
+
+  /// Task ligada ao cartão (para usar o pomodoro, subtasks etc.).
+  IntColumn get taskId => integer().nullable()();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+}
+
+/// Etiquetas de cada cartão. Viajam junto com o cartão na sincronização.
+class BoardCardLabels extends Table {
+  IntColumn get cardId =>
+      integer().references(BoardCards, #id, onDelete: KeyAction.cascade)();
+  IntColumn get labelId =>
+      integer().references(BoardLabels, #id, onDelete: KeyAction.cascade)();
+
+  @override
+  Set<Column> get primaryKey => {cardId, labelId};
+}
+
+/// Checklist de um cartão (um cartão pode ter várias).
+@DataClassName('CardChecklist')
+@TableIndex(name: 'card_checklists_sync_id', columns: {#syncId}, unique: true)
+class CardChecklists extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get syncId => text().clientDefault(newSyncId)();
+  IntColumn get cardId => integer()();
+  TextColumn get title => text().withLength(min: 1, max: 200)();
+  RealColumn get position => real().withDefault(const Constant(0))();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+}
+
+/// Item de uma checklist.
+@DataClassName('ChecklistItem')
+@TableIndex(name: 'checklist_items_sync_id', columns: {#syncId}, unique: true)
+class ChecklistItems extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get syncId => text().clientDefault(newSyncId)();
+  IntColumn get checklistId => integer()();
+  TextColumn get content => text().withLength(min: 1, max: 500)();
+  BoolColumn get done => boolean().withDefault(const Constant(false))();
+  RealColumn get position => real().withDefault(const Constant(0))();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+}
+
+/// Comentário num cartão.
+@DataClassName('CardComment')
+@TableIndex(name: 'card_comments_sync_id', columns: {#syncId}, unique: true)
+class CardComments extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get syncId => text().clientDefault(newSyncId)();
+  IntColumn get cardId => integer()();
+  TextColumn get body => text().withLength(min: 1, max: 5000)();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+}
+
+/// Histórico: uma linha para cada mudança num cartão ("Moveu de A fazer
+/// para Fazendo"). Nunca é editada.
+@DataClassName('CardActivity')
+@TableIndex(name: 'card_activities_sync_id', columns: {#syncId}, unique: true)
+@TableIndex(name: 'card_activities_card', columns: {#cardId})
+class CardActivities extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get syncId => text().clientDefault(newSyncId)();
+  IntColumn get cardId => integer()();
+  TextColumn get description => text()();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+}
+
+/// Anexo de um cartão. O arquivo fica na pasta de anexos do app com o nome
+/// `<syncId><extensão>` (ver `AttachmentStore`); aqui só o nome e o tamanho.
+@DataClassName('CardAttachment')
+@TableIndex(name: 'card_attachments_sync_id', columns: {#syncId}, unique: true)
+class CardAttachments extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get syncId => text().clientDefault(newSyncId)();
+  IntColumn get cardId => integer()();
+
+  /// Nome original do arquivo (ex.: `orcamento.pdf`).
+  TextColumn get name => text()();
+  IntColumn get size => integer().withDefault(const Constant(0))();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+}
+
 /// Marca de apagado: lembra que um item (task, evento ou entrada do diário) foi apagado, para
 /// que a sincronização apague também nos outros aparelhos em vez de trazer
 /// o item de volta.
@@ -216,7 +380,9 @@ class DiaryTags extends Table {
 class SyncTombstones extends Table {
   TextColumn get syncId => text()();
 
-  /// `task`, `event`, `diary` ou `tag`.
+  /// `task`, `event`, `diary`, `tag` ou uma parte dos quadros (`quadro`,
+  /// `lista`, `etiqueta`, `cartao`, `checklist`, `item`, `comentario`,
+  /// `historico`, `anexo`).
   TextColumn get kind => text()();
   DateTimeColumn get deletedAt => dateTime()();
 
@@ -246,6 +412,16 @@ class Settings extends Table {
     Settings,
     DiaryEntries,
     DiaryTags,
+    Boards,
+    BoardLists,
+    BoardLabels,
+    BoardCards,
+    BoardCardLabels,
+    CardChecklists,
+    ChecklistItems,
+    CardComments,
+    CardActivities,
+    CardAttachments,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -253,7 +429,7 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'tdah_app'));
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -313,6 +489,42 @@ class AppDatabase extends _$AppDatabase {
         // Subtasks: só uma coluna nova (vazia = task normal). Nada é apagado.
         await m.addColumn(tasks, tasks.parentId);
         await m.createIndex(tasksParent);
+      }
+      if (from < 7) {
+        // Quadros (estilo Trello). Só tabelas novas; nada é apagado.
+        for (final TableInfo<Table, dynamic> t in [
+          boards,
+          boardLists,
+          boardLabels,
+          boardCards,
+          boardCardLabels,
+          cardChecklists,
+          checklistItems,
+          cardComments,
+          cardActivities,
+          cardAttachments,
+        ]) {
+          await m.createTable(t);
+        }
+        for (final i in [
+          boardsSyncId,
+          boardListsSyncId,
+          boardListsBoard,
+          boardLabelsSyncId,
+          boardCardsSyncId,
+          boardCardsList,
+          boardCardsDue,
+          cardChecklistsSyncId,
+          checklistItemsSyncId,
+          cardCommentsSyncId,
+          cardActivitiesSyncId,
+          cardActivitiesCard,
+          cardAttachmentsSyncId,
+        ]) {
+          // Robusto se a migração for repetida pela metade.
+          await customStatement('DROP INDEX IF EXISTS ${i.entityName}');
+          await m.createIndex(i);
+        }
       }
     },
     beforeOpen: (details) async {

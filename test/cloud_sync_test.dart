@@ -23,6 +23,10 @@ class FakeSupabase {
   final rows = <(String, String), Map<String, dynamic>>{};
   final requests = <String>[];
   bool tableExists = true;
+
+  /// Storage (anexos): `<usuário>/<arquivo>` → bytes.
+  final objects = <String, List<int>>{};
+  bool bucketExists = true;
   int _counter = 0;
   int _clock = 0;
 
@@ -70,6 +74,7 @@ class FakeSupabase {
       return http.Response(jsonEncode(_session(userId)), 200);
     }
     if (path == '/auth/v1/logout') return http.Response('', 204);
+    if (path.startsWith('/storage/v1/')) return _storage(req);
     if (path != '/rest/v1/tdah_sync') return http.Response('', 404);
     if (!tableExists) {
       return http.Response('{"code":"PGRST205"}', 404);
@@ -116,6 +121,51 @@ class FakeSupabase {
       ).toIso8601String(),
     };
     return http.Response('', 201);
+  }
+}
+
+extension on FakeSupabase {
+  /// Storage com a regra "cada conta só mexe na própria pasta".
+  http.Response _storage(http.Request req) {
+    final token = req.headers['Authorization']!.substring('Bearer '.length);
+    final user = _access[token];
+    if (user == null) return http.Response('{"error":"Unauthorized"}', 401);
+    if (!bucketExists) {
+      return http.Response('{"error":"Bucket not found"}', 404);
+    }
+    const base = '/storage/v1/object/';
+    final rest = Uri.decodeFull(req.url.path.substring(base.length));
+    if (rest == 'list/tdah-anexos') {
+      final prefix = (jsonDecode(req.body) as Map)['prefix'] as String;
+      if (prefix != user) return http.Response('[]', 200);
+      return http.Response(
+        jsonEncode([
+          for (final k in objects.keys)
+            if (k.startsWith('$user/'))
+              {'name': k.substring(user.length + 1), 'id': k},
+        ]),
+        200,
+      );
+    }
+    if (req.method == 'DELETE' && rest == 'tdah-anexos') {
+      for (final p in (jsonDecode(req.body) as Map)['prefixes'] as List) {
+        if ((p as String).startsWith('$user/')) objects.remove(p);
+      }
+      return http.Response('[]', 200);
+    }
+    final key = rest
+        .replaceFirst('authenticated/', '')
+        .replaceFirst('tdah-anexos/', '');
+    if (!key.startsWith('$user/')) {
+      return http.Response('{"error":"row-level security"}', 403);
+    }
+    if (req.method == 'POST') {
+      objects[key] = req.bodyBytes;
+      return http.Response('{"Key":"$key"}', 200);
+    }
+    final data = objects[key];
+    if (data == null) return http.Response('{"error":"not_found"}', 400);
+    return http.Response.bytes(data, 200);
   }
 }
 
