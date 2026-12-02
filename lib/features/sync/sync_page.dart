@@ -5,6 +5,8 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../appearance/appearance_controller.dart';
+import '../appearance/color_page.dart';
 import '../notifications/notification_controller.dart';
 import '../notifications/notifications_page.dart';
 import '../tags/tag_scope.dart';
@@ -16,7 +18,7 @@ import '../../ui/widgets.dart';
 import 'cloud_widgets.dart';
 import 'sync_controller.dart';
 
-/// Ajustes: tags, avisos, atualização e sincronização (nuvem ou pasta).
+/// Ajustes: cor do app, tags, avisos, atualização e sincronização (nuvem ou pasta).
 class SyncPage extends StatelessWidget {
   const SyncPage({
     super.key,
@@ -65,10 +67,29 @@ class _Body extends StatelessWidget {
     final result = c.lastResult;
 
     final tags = TagScope.maybeOf(context);
+    final appearance = AppearanceScope.maybeOf(context);
     return ListView(
       padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.xl),
       children: [
-        if (tags != null || notifications != null) const SectionLabel('Geral'),
+        if (tags != null || notifications != null || appearance != null)
+          const SectionLabel('Geral'),
+        if (appearance != null) ...[
+          Card(
+            margin: EdgeInsets.zero,
+            child: ListTile(
+              leading: const Icon(Icons.palette_outlined),
+              title: const Text('Cor do app'),
+              subtitle: const Text('Escolher a cor base da interface'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => ColorPage(controller: appearance),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
         if (tags != null) ...[
           Card(
             margin: EdgeInsets.zero,

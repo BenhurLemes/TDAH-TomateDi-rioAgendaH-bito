@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'data/agenda_repository.dart';
 import 'data/diary_repository.dart';
 import 'data/tag_repository.dart';
+import 'features/appearance/appearance_controller.dart';
 import 'features/home/home_shell.dart';
 import 'features/notifications/notification_controller.dart';
 import 'features/pomodoro/pomodoro_controller.dart';
@@ -20,9 +21,13 @@ class TdahApp extends StatelessWidget {
     required this.tags,
     required this.sync,
     required this.pomodoro,
+    this.appearance,
     this.notifications,
     this.updates,
   });
+
+  /// Cor base escolhida nos Ajustes. Sem ele (testes), o azul padrão.
+  final AppearanceController? appearance;
 
   /// Dá acesso aos eventos e às tasks (`agenda.tasks`).
   final AgendaRepository agenda;
@@ -47,9 +52,19 @@ class TdahApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Sempre escuro: azul entre o azul e o preto, sem branco puro.
-    final theme = buildAppTheme();
+    final a = appearance;
+    if (a == null) return _build(buildAppTheme());
+    return AppearanceScope(
+      controller: a,
+      child: ListenableBuilder(
+        listenable: a,
+        builder: (context, _) => _build(a.theme),
+      ),
+    );
+  }
 
+  /// Sempre escuro: por padrão azul entre o azul e o preto, sem branco puro.
+  Widget _build(ThemeData theme) {
     return PomodoroScope(
       controller: pomodoro,
       child: TagScope(

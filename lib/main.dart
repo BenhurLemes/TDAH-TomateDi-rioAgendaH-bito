@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
 import 'data/agenda_repository.dart';
+import 'data/appearance_repository.dart';
 import 'data/database.dart';
 import 'data/diary_repository.dart';
 import 'data/pomodoro_repository.dart';
@@ -13,6 +14,7 @@ import 'data/cloud_account.dart';
 import 'data/sync_repository.dart';
 import 'data/tag_repository.dart';
 import 'data/task_repository.dart';
+import 'features/appearance/appearance_controller.dart';
 import 'features/notifications/notification_controller.dart';
 import 'features/notifications/system_notifier.dart';
 import 'features/pomodoro/pomodoro_controller.dart';
@@ -33,6 +35,8 @@ Future<void> main() async {
   final pomodoro = PomodoroController(PomodoroRepository(db, tasks));
   await pomodoro.load();
   final agenda = AgendaRepository(db, tasks);
+  final appearance = AppearanceController(AppearanceRepository(db));
+  await appearance.load();
   // Linux: ícone na bandeja para o app seguir rodando (e avisando) com a
   // janela fechada.
   late final SystemNotifier notifier;
@@ -72,6 +76,7 @@ Future<void> main() async {
       tags: TagRepository(db),
       sync: sync,
       pomodoro: pomodoro,
+      appearance: appearance,
       notifications: notifications,
       updates: updates,
     ),

@@ -45,6 +45,133 @@ abstract final class AppColors {
   static const onErrorContainer = Color(0xFFF6CFCB);
 }
 
+/// As cores que mudam com a cor base escolhida nos Ajustes.
+///
+/// [standard] é o azul de sempre ([AppColors]). [AppPalette.tinted] gira o
+/// matiz de todas as cores juntas e ajusta a intensidade, mas mantém a
+/// luminosidade de cada uma: o fundo continua quase preto, o texto continua
+/// claro sem ser branco puro e o contraste fica confortável em qualquer cor.
+/// Erro, sucesso e aviso não mudam (têm significado).
+class AppPalette {
+  const AppPalette({
+    required this.background,
+    required this.surfaceLowest,
+    required this.surfaceLow,
+    required this.surface,
+    required this.surfaceHigh,
+    required this.surfaceHighest,
+    required this.outline,
+    required this.outlineVariant,
+    required this.text,
+    required this.textMuted,
+    required this.primary,
+    required this.onPrimary,
+    required this.primaryContainer,
+    required this.onPrimaryContainer,
+    required this.inversePrimary,
+    required this.secondary,
+    required this.secondaryContainer,
+    required this.onSecondaryContainer,
+    required this.tertiary,
+    required this.tertiaryContainer,
+    required this.onTertiaryContainer,
+  });
+
+  /// O tema de sempre: azul quase preto com destaque azul suave.
+  static const standard = AppPalette(
+    background: AppColors.background,
+    surfaceLowest: Color(0xFF0A0F1A),
+    surfaceLow: AppColors.surfaceLow,
+    surface: AppColors.surface,
+    surfaceHigh: AppColors.surfaceHigh,
+    surfaceHighest: AppColors.surfaceHighest,
+    outline: AppColors.outline,
+    outlineVariant: AppColors.outlineVariant,
+    text: AppColors.text,
+    textMuted: AppColors.textMuted,
+    primary: AppColors.primary,
+    onPrimary: AppColors.onPrimary,
+    primaryContainer: AppColors.primaryContainer,
+    onPrimaryContainer: AppColors.onPrimaryContainer,
+    inversePrimary: Color(0xFF34588A),
+    secondary: AppColors.secondary,
+    secondaryContainer: AppColors.secondaryContainer,
+    onSecondaryContainer: AppColors.onSecondaryContainer,
+    tertiary: AppColors.tertiary,
+    tertiaryContainer: AppColors.tertiaryContainer,
+    onTertiaryContainer: AppColors.onTertiaryContainer,
+  );
+
+  /// Matiz (0 a 360) do azul padrão: a referência para girar as cores.
+  static final standardHue = HSLColor.fromColor(AppColors.primary).hue;
+
+  /// Intensidade mínima e máxima aceitas (1 = a do azul padrão; 0 = cinza).
+  static const minIntensity = 0.0;
+  static const maxIntensity = 1.4;
+
+  /// Mesmo tema escuro com outra cor base: [hue] é o matiz (0 a 360) e
+  /// [intensity] o quanto de cor (0 = cinza, 1 = como o azul padrão).
+  factory AppPalette.tinted({required double hue, double intensity = 1}) {
+    final shift = hue - standardHue;
+    final k = intensity.clamp(minIntensity, maxIntensity);
+    if (shift.abs() < 0.01 && (k - 1).abs() < 0.001) return standard;
+    Color t(Color c) {
+      final hsl = HSLColor.fromColor(c);
+      return hsl
+          .withHue((hsl.hue + shift) % 360)
+          .withSaturation((hsl.saturation * k).clamp(0.0, 1.0))
+          .toColor();
+    }
+
+    const s = standard;
+    return AppPalette(
+      background: t(s.background),
+      surfaceLowest: t(s.surfaceLowest),
+      surfaceLow: t(s.surfaceLow),
+      surface: t(s.surface),
+      surfaceHigh: t(s.surfaceHigh),
+      surfaceHighest: t(s.surfaceHighest),
+      outline: t(s.outline),
+      outlineVariant: t(s.outlineVariant),
+      text: t(s.text),
+      textMuted: t(s.textMuted),
+      primary: t(s.primary),
+      onPrimary: t(s.onPrimary),
+      primaryContainer: t(s.primaryContainer),
+      onPrimaryContainer: t(s.onPrimaryContainer),
+      inversePrimary: t(s.inversePrimary),
+      secondary: t(s.secondary),
+      secondaryContainer: t(s.secondaryContainer),
+      onSecondaryContainer: t(s.onSecondaryContainer),
+      tertiary: t(s.tertiary),
+      tertiaryContainer: t(s.tertiaryContainer),
+      onTertiaryContainer: t(s.onTertiaryContainer),
+    );
+  }
+
+  final Color background;
+  final Color surfaceLowest;
+  final Color surfaceLow;
+  final Color surface;
+  final Color surfaceHigh;
+  final Color surfaceHighest;
+  final Color outline;
+  final Color outlineVariant;
+  final Color text;
+  final Color textMuted;
+  final Color primary;
+  final Color onPrimary;
+  final Color primaryContainer;
+  final Color onPrimaryContainer;
+  final Color inversePrimary;
+  final Color secondary;
+  final Color secondaryContainer;
+  final Color onSecondaryContainer;
+  final Color tertiary;
+  final Color tertiaryContainer;
+  final Color onTertiaryContainer;
+}
+
 /// Escala fixa de espaçamento (4/8/12/16/24/32).
 abstract final class Space {
   static const xs = 4.0;
@@ -66,46 +193,48 @@ abstract final class Radii {
   static final field = BorderRadius.circular(md);
 }
 
-const _scheme = ColorScheme(
+ColorScheme _scheme(AppPalette p) => ColorScheme(
   brightness: Brightness.dark,
-  primary: AppColors.primary,
-  onPrimary: AppColors.onPrimary,
-  primaryContainer: AppColors.primaryContainer,
-  onPrimaryContainer: AppColors.onPrimaryContainer,
-  secondary: AppColors.secondary,
-  onSecondary: AppColors.onPrimary,
-  secondaryContainer: AppColors.secondaryContainer,
-  onSecondaryContainer: AppColors.onSecondaryContainer,
-  tertiary: AppColors.tertiary,
-  onTertiary: AppColors.onPrimary,
-  tertiaryContainer: AppColors.tertiaryContainer,
-  onTertiaryContainer: AppColors.onTertiaryContainer,
+  primary: p.primary,
+  onPrimary: p.onPrimary,
+  primaryContainer: p.primaryContainer,
+  onPrimaryContainer: p.onPrimaryContainer,
+  secondary: p.secondary,
+  onSecondary: p.onPrimary,
+  secondaryContainer: p.secondaryContainer,
+  onSecondaryContainer: p.onSecondaryContainer,
+  tertiary: p.tertiary,
+  onTertiary: p.onPrimary,
+  tertiaryContainer: p.tertiaryContainer,
+  onTertiaryContainer: p.onTertiaryContainer,
   error: AppColors.error,
   onError: Color(0xFF2B0E0E),
   errorContainer: AppColors.errorContainer,
   onErrorContainer: AppColors.onErrorContainer,
-  surface: AppColors.background,
-  onSurface: AppColors.text,
-  onSurfaceVariant: AppColors.textMuted,
-  surfaceDim: AppColors.background,
-  surfaceBright: AppColors.surfaceHighest,
-  surfaceContainerLowest: Color(0xFF0A0F1A),
-  surfaceContainerLow: AppColors.surfaceLow,
-  surfaceContainer: AppColors.surface,
-  surfaceContainerHigh: AppColors.surfaceHigh,
-  surfaceContainerHighest: AppColors.surfaceHighest,
-  outline: AppColors.outline,
-  outlineVariant: AppColors.outlineVariant,
+  surface: p.background,
+  onSurface: p.text,
+  onSurfaceVariant: p.textMuted,
+  surfaceDim: p.background,
+  surfaceBright: p.surfaceHighest,
+  surfaceContainerLowest: p.surfaceLowest,
+  surfaceContainerLow: p.surfaceLow,
+  surfaceContainer: p.surface,
+  surfaceContainerHigh: p.surfaceHigh,
+  surfaceContainerHighest: p.surfaceHighest,
+  outline: p.outline,
+  outlineVariant: p.outlineVariant,
   shadow: Colors.black,
   scrim: Colors.black,
-  inverseSurface: AppColors.text,
-  onInverseSurface: AppColors.background,
-  inversePrimary: Color(0xFF34588A),
+  inverseSurface: p.text,
+  onInverseSurface: p.background,
+  inversePrimary: p.inversePrimary,
 );
 
-/// Tema escuro do app (o único: azul entre o azul e o preto).
-ThemeData buildAppTheme() {
-  final base = ThemeData(colorScheme: _scheme, useMaterial3: true);
+/// Tema escuro do app. Sem [palette], é o padrão: azul entre o azul e o
+/// preto. Com uma paleta tingida ([AppPalette.tinted]), o mesmo tema escuro
+/// muda de cor sem perder o contraste.
+ThemeData buildAppTheme([AppPalette p = AppPalette.standard]) {
+  final base = ThemeData(colorScheme: _scheme(p), useMaterial3: true);
   final text = base.textTheme.copyWith(
     displayMedium: base.textTheme.displayMedium?.copyWith(
       fontWeight: FontWeight.w300,
@@ -139,55 +268,50 @@ ThemeData buildAppTheme() {
   );
 
   return base.copyWith(
-    scaffoldBackgroundColor: AppColors.background,
+    scaffoldBackgroundColor: p.background,
     textTheme: text,
     appBarTheme: AppBarTheme(
-      backgroundColor: AppColors.background,
+      backgroundColor: p.background,
       surfaceTintColor: Colors.transparent,
       scrolledUnderElevation: 0,
       elevation: 0,
       titleSpacing: Space.lg + 4,
-      titleTextStyle: text.titleLarge?.copyWith(
-        color: AppColors.text,
-        fontSize: 22,
-      ),
+      titleTextStyle: text.titleLarge?.copyWith(color: p.text, fontSize: 22),
     ),
     cardTheme: CardThemeData(
-      color: AppColors.surface,
+      color: p.surface,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: Radii.card,
-        side: const BorderSide(color: AppColors.outlineVariant),
+        side: BorderSide(color: p.outlineVariant),
       ),
     ),
-    listTileTheme: const ListTileThemeData(
-      iconColor: AppColors.textMuted,
+    listTileTheme: ListTileThemeData(
+      iconColor: p.textMuted,
       contentPadding: EdgeInsets.symmetric(horizontal: Space.lg),
     ),
-    dividerTheme: const DividerThemeData(
-      color: AppColors.outlineVariant,
+    dividerTheme: DividerThemeData(
+      color: p.outlineVariant,
       thickness: 1,
       space: 1,
     ),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: AppColors.surfaceLow,
+      backgroundColor: p.surfaceLow,
       surfaceTintColor: Colors.transparent,
-      indicatorColor: AppColors.primaryContainer,
+      indicatorColor: p.primaryContainer,
       elevation: 0,
       height: 68,
       iconTheme: WidgetStateProperty.resolveWith(
         (s) => IconThemeData(
           color: s.contains(WidgetState.selected)
-              ? AppColors.onPrimaryContainer
-              : AppColors.textMuted,
+              ? p.onPrimaryContainer
+              : p.textMuted,
         ),
       ),
       labelTextStyle: WidgetStateProperty.resolveWith(
         (s) => text.labelMedium?.copyWith(
-          color: s.contains(WidgetState.selected)
-              ? AppColors.text
-              : AppColors.textMuted,
+          color: s.contains(WidgetState.selected) ? p.text : p.textMuted,
           fontWeight: s.contains(WidgetState.selected)
               ? FontWeight.w600
               : FontWeight.w500,
@@ -195,25 +319,21 @@ ThemeData buildAppTheme() {
       ),
     ),
     navigationRailTheme: NavigationRailThemeData(
-      backgroundColor: AppColors.surfaceLow,
-      indicatorColor: AppColors.primaryContainer,
-      selectedIconTheme: const IconThemeData(
-        color: AppColors.onPrimaryContainer,
-      ),
-      unselectedIconTheme: const IconThemeData(color: AppColors.textMuted),
+      backgroundColor: p.surfaceLow,
+      indicatorColor: p.primaryContainer,
+      selectedIconTheme: IconThemeData(color: p.onPrimaryContainer),
+      unselectedIconTheme: IconThemeData(color: p.textMuted),
       selectedLabelTextStyle: text.labelMedium?.copyWith(
-        color: AppColors.text,
+        color: p.text,
         fontWeight: FontWeight.w600,
       ),
-      unselectedLabelTextStyle: text.labelMedium?.copyWith(
-        color: AppColors.textMuted,
-      ),
+      unselectedLabelTextStyle: text.labelMedium?.copyWith(color: p.textMuted),
     ),
     tabBarTheme: TabBarThemeData(
-      dividerColor: AppColors.outlineVariant,
-      indicatorColor: AppColors.primary,
-      labelColor: AppColors.text,
-      unselectedLabelColor: AppColors.textMuted,
+      dividerColor: p.outlineVariant,
+      indicatorColor: p.primary,
+      labelColor: p.text,
+      unselectedLabelColor: p.textMuted,
       labelStyle: text.titleSmall,
       unselectedLabelStyle: text.titleSmall?.copyWith(
         fontWeight: FontWeight.w500,
@@ -222,19 +342,19 @@ ThemeData buildAppTheme() {
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: AppColors.surfaceHigh,
-      hintStyle: const TextStyle(color: AppColors.textMuted),
-      contentPadding: const EdgeInsets.symmetric(
+      fillColor: p.surfaceHigh,
+      hintStyle: TextStyle(color: p.textMuted),
+      contentPadding: EdgeInsets.symmetric(
         horizontal: Space.lg,
         vertical: Space.md,
       ),
       border: fieldBorder,
       enabledBorder: fieldBorder,
       focusedBorder: fieldBorder.copyWith(
-        borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
+        borderSide: BorderSide(color: p.primary, width: 1.5),
       ),
       errorBorder: fieldBorder.copyWith(
-        borderSide: const BorderSide(color: AppColors.error),
+        borderSide: BorderSide(color: AppColors.error),
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
@@ -248,15 +368,15 @@ ThemeData buildAppTheme() {
       style: OutlinedButton.styleFrom(
         shape: buttonShape,
         padding: buttonPadding,
-        side: const BorderSide(color: AppColors.outline),
+        side: BorderSide(color: p.outline),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(shape: buttonShape),
     ),
     floatingActionButtonTheme: FloatingActionButtonThemeData(
-      backgroundColor: AppColors.primaryContainer,
-      foregroundColor: AppColors.onPrimaryContainer,
+      backgroundColor: p.primaryContainer,
+      foregroundColor: p.onPrimaryContainer,
       elevation: 2,
       focusElevation: 2,
       hoverElevation: 3,
@@ -267,78 +387,76 @@ ThemeData buildAppTheme() {
     ),
     segmentedButtonTheme: SegmentedButtonThemeData(
       style: SegmentedButton.styleFrom(
-        backgroundColor: AppColors.surface,
-        selectedBackgroundColor: AppColors.primaryContainer,
-        selectedForegroundColor: AppColors.onPrimaryContainer,
-        foregroundColor: AppColors.textMuted,
-        side: const BorderSide(color: AppColors.outlineVariant),
+        backgroundColor: p.surface,
+        selectedBackgroundColor: p.primaryContainer,
+        selectedForegroundColor: p.onPrimaryContainer,
+        foregroundColor: p.textMuted,
+        side: BorderSide(color: p.outlineVariant),
         visualDensity: VisualDensity.compact,
       ),
     ),
     chipTheme: ChipThemeData(
-      backgroundColor: AppColors.surface,
-      selectedColor: AppColors.primaryContainer,
-      side: const BorderSide(color: AppColors.outlineVariant),
+      backgroundColor: p.surface,
+      selectedColor: p.primaryContainer,
+      side: BorderSide(color: p.outlineVariant),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(Radii.sm + 2),
       ),
-      labelStyle: text.labelLarge?.copyWith(color: AppColors.text),
+      labelStyle: text.labelLarge?.copyWith(color: p.text),
     ),
     checkboxTheme: CheckboxThemeData(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-      side: const BorderSide(color: AppColors.outline, width: 1.5),
+      side: BorderSide(color: p.outline, width: 1.5),
     ),
-    bottomSheetTheme: const BottomSheetThemeData(
-      backgroundColor: AppColors.surfaceLow,
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: p.surfaceLow,
       surfaceTintColor: Colors.transparent,
-      dragHandleColor: AppColors.outline,
+      dragHandleColor: p.outline,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.xl)),
       ),
     ),
     dialogTheme: DialogThemeData(
-      backgroundColor: AppColors.surfaceHigh,
+      backgroundColor: p.surfaceHigh,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(Radii.xl),
       ),
     ),
     popupMenuTheme: PopupMenuThemeData(
-      color: AppColors.surfaceHigh,
+      color: p.surfaceHigh,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(Radii.md),
       ),
     ),
-    datePickerTheme: const DatePickerThemeData(
-      backgroundColor: AppColors.surfaceHigh,
+    datePickerTheme: DatePickerThemeData(
+      backgroundColor: p.surfaceHigh,
       surfaceTintColor: Colors.transparent,
     ),
-    timePickerTheme: const TimePickerThemeData(
-      backgroundColor: AppColors.surfaceHigh,
-    ),
+    timePickerTheme: TimePickerThemeData(backgroundColor: p.surfaceHigh),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
-      backgroundColor: AppColors.surfaceHighest,
-      contentTextStyle: text.bodyMedium?.copyWith(color: AppColors.text),
-      actionTextColor: AppColors.primary,
+      backgroundColor: p.surfaceHighest,
+      contentTextStyle: text.bodyMedium?.copyWith(color: p.text),
+      actionTextColor: p.primary,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(Radii.md),
       ),
     ),
-    progressIndicatorTheme: const ProgressIndicatorThemeData(
-      color: AppColors.primary,
-      linearTrackColor: AppColors.surfaceHighest,
+    progressIndicatorTheme: ProgressIndicatorThemeData(
+      color: p.primary,
+      linearTrackColor: p.surfaceHighest,
     ),
-    badgeTheme: const BadgeThemeData(
-      backgroundColor: AppColors.primary,
-      textColor: AppColors.onPrimary,
+    badgeTheme: BadgeThemeData(
+      backgroundColor: p.primary,
+      textColor: p.onPrimary,
     ),
-    expansionTileTheme: const ExpansionTileThemeData(
+    expansionTileTheme: ExpansionTileThemeData(
       shape: Border(),
       collapsedShape: Border(),
-      iconColor: AppColors.textMuted,
-      collapsedIconColor: AppColors.textMuted,
+      iconColor: p.textMuted,
+      collapsedIconColor: p.textMuted,
     ),
   );
 }
