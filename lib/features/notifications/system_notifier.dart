@@ -103,7 +103,11 @@ class SystemNotifier implements Notifier {
             guid: '38e2077c-bcd5-4dff-809c-66b016567507',
           ),
         ),
-        onDidReceiveNotificationResponse: (_) => onOpen?.call(),
+        onDidReceiveNotificationResponse: (r) {
+          // "Dispensar" só fecha o aviso; o resto traz o app.
+          if (r.actionId == _dismissAction) return;
+          onOpen?.call();
+        },
       );
       _ready = ok ?? true;
     } on Object {
@@ -279,10 +283,24 @@ class SystemNotifier implements Notifier {
     );
   }
 
+  /// Botão do aviso do Windows que só fecha o aviso.
+  static const _dismissAction = 'dispensar';
+
+  /// No Windows o aviso comum aparece uns 5 segundos no canto e vai para a
+  /// central (fácil de perder: às vezes só se ouve o som). Por isso os avisos
+  /// usam o cenário de lembrete/alarme: abrem grandes e ficam na tela até
+  /// clicar num botão, e passam pelo "Não incomodar" quando o Windows está
+  /// configurado para deixar lembretes e alarmes passarem (o padrão). O
+  /// Windows só respeita o cenário se o aviso tiver ao menos um botão.
+  static const _windowsButtons = [
+    WindowsAction(content: 'Abrir', arguments: 'abrir'),
+    WindowsAction(content: 'Dispensar', arguments: _dismissAction),
+  ];
+
   static NotificationDetails _details(ReminderChannel channel) =>
       switch (channel) {
-        ReminderChannel.lembretes => const NotificationDetails(
-          android: AndroidNotificationDetails(
+        ReminderChannel.lembretes => NotificationDetails(
+          android: const AndroidNotificationDetails(
             'lembretes',
             'Tasks e agenda',
             channelDescription: 'Lembretes de tasks e compromissos',
@@ -290,15 +308,27 @@ class SystemNotifier implements Notifier {
             priority: Priority.high,
             category: AndroidNotificationCategory.reminder,
           ),
+          windows: WindowsNotificationDetails(
+            scenario: WindowsNotificationScenario.reminder,
+            actions: _windowsButtons,
+            audio: WindowsNotificationAudio.preset(
+              sound: WindowsNotificationSound.reminder,
+            ),
+          ),
         ),
-        ReminderChannel.pomodoro => const NotificationDetails(
-          android: AndroidNotificationDetails(
+        ReminderChannel.pomodoro => NotificationDetails(
+          android: const AndroidNotificationDetails(
             'pomodoro',
             'Pomodoro',
             channelDescription: 'Fim do foco e fim da pausa',
             importance: Importance.high,
             priority: Priority.high,
             category: AndroidNotificationCategory.alarm,
+          ),
+          // Alarme: fica na tela e toca em repetição até dispensar.
+          windows: const WindowsNotificationDetails(
+            scenario: WindowsNotificationScenario.alarm,
+            actions: _windowsButtons,
           ),
         ),
       };
