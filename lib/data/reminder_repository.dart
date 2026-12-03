@@ -57,6 +57,7 @@ class ReminderSettings {
     this.tasks = true,
     this.events = true,
     this.pomodoro = true,
+    this.pomodoroTimer = true,
     this.eventMinutesBefore = 10,
     this.taskMinutesBefore = 0,
     this.allDayHour = 8,
@@ -70,6 +71,10 @@ class ReminderSettings {
 
   /// Avisar fim de foco e de pausa.
   final bool pomodoro;
+
+  /// Mostrar a contagem do pomodoro na barra de notificações (Android)
+  /// enquanto o foco ou a pausa correm.
+  final bool pomodoroTimer;
 
   /// Quantos minutos antes de um compromisso com horário.
   final int eventMinutesBefore;
@@ -85,6 +90,7 @@ class ReminderSettings {
     bool? tasks,
     bool? events,
     bool? pomodoro,
+    bool? pomodoroTimer,
     int? eventMinutesBefore,
     int? taskMinutesBefore,
     int? Function()? allDayHour,
@@ -92,6 +98,7 @@ class ReminderSettings {
     tasks: tasks ?? this.tasks,
     events: events ?? this.events,
     pomodoro: pomodoro ?? this.pomodoro,
+    pomodoroTimer: pomodoroTimer ?? this.pomodoroTimer,
     eventMinutesBefore: eventMinutesBefore ?? this.eventMinutesBefore,
     taskMinutesBefore: taskMinutesBefore ?? this.taskMinutesBefore,
     allDayHour: allDayHour != null ? allDayHour() : this.allDayHour,
@@ -101,6 +108,7 @@ class ReminderSettings {
     'tasks': tasks,
     'eventos': events,
     'pomodoro': pomodoro,
+    'pomodoroContagem': pomodoroTimer,
     'eventoMinAntes': eventMinutesBefore,
     'taskMinAntes': taskMinutesBefore,
     'diaTodoHora': allDayHour,
@@ -112,6 +120,7 @@ class ReminderSettings {
       tasks: (j['tasks'] as bool?) ?? d.tasks,
       events: (j['eventos'] as bool?) ?? d.events,
       pomodoro: (j['pomodoro'] as bool?) ?? d.pomodoro,
+      pomodoroTimer: (j['pomodoroContagem'] as bool?) ?? d.pomodoroTimer,
       eventMinutesBefore: (j['eventoMinAntes'] as int?) ?? d.eventMinutesBefore,
       taskMinutesBefore: (j['taskMinAntes'] as int?) ?? d.taskMinutesBefore,
       allDayHour: j.containsKey('diaTodoHora')
@@ -126,6 +135,7 @@ class ReminderSettings {
       other.tasks == tasks &&
       other.events == events &&
       other.pomodoro == pomodoro &&
+      other.pomodoroTimer == pomodoroTimer &&
       other.eventMinutesBefore == eventMinutesBefore &&
       other.taskMinutesBefore == taskMinutesBefore &&
       other.allDayHour == allDayHour;
@@ -135,6 +145,7 @@ class ReminderSettings {
     tasks,
     events,
     pomodoro,
+    pomodoroTimer,
     eventMinutesBefore,
     taskMinutesBefore,
     allDayHour,
@@ -142,8 +153,66 @@ class ReminderSettings {
 }
 
 /// Números fixos dos avisos do pomodoro (os da agenda ficam acima de 1000).
-const pomodoroPhaseEndId = 1;
+///
+/// Fim do foco e fim da pausa têm números diferentes de propósito: quando o
+/// foco acaba com o app aberto, a pausa é agendada na mesma hora, e com o
+/// mesmo número ela tomaria o lugar do aviso do foco antes de ele aparecer.
+const pomodoroFocusEndId = 1;
 const pomodoroBreakEndId = 2;
+
+/// A contagem do pomodoro que fica fixa na barra de notificações.
+const pomodoroTimerId = 4;
+
+/// Contagem do pomodoro na barra de notificações (fixa enquanto corre).
+class PomodoroTimerNotice {
+  const PomodoroTimerNotice({
+    required this.title,
+    required this.body,
+    this.endsAt,
+  });
+
+  final String title;
+  final String body;
+
+  /// Hora em que a fase termina (contagem regressiva). `null` = pausado.
+  final DateTime? endsAt;
+
+  /// Monta a contagem da fase atual. `null` quando nada está correndo.
+  static PomodoroTimerNotice? of({
+    required PomodoroPhase phase,
+    required DateTime? endsAt,
+    required Duration? pausedRemaining,
+    String? taskTitle,
+  }) {
+    if (phase == PomodoroPhase.parado) return null;
+    if (endsAt == null && pausedRemaining == null) return null;
+    final title = phase == PomodoroPhase.foco && taskTitle != null
+        ? 'Foco: $taskTitle'
+        : phase.label;
+    if (endsAt == null) {
+      final m = (pausedRemaining!.inSeconds / 60).ceil();
+      return PomodoroTimerNotice(
+        title: '$title (pausado)',
+        body: 'Faltam $m min. Abra o app para continuar.',
+      );
+    }
+    return PomodoroTimerNotice(
+      title: title,
+      body: 'Termina às ${DateFormat('HH:mm').format(endsAt)}',
+      endsAt: endsAt,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is PomodoroTimerNotice &&
+      other.title == title &&
+      other.body == body &&
+      other.endsAt == endsAt;
+
+  @override
+  int get hashCode => Object.hash(title, body, endsAt);
+}
 
 /// Monta a lista de avisos a partir da agenda, das tasks e do pomodoro.
 class ReminderRepository {
@@ -300,7 +369,7 @@ class ReminderRepository {
     if (phase.isBreak) {
       return [
         PlannedReminder(
-          id: pomodoroPhaseEndId,
+          id: pomodoroBreakEndId,
           at: endsAt,
           title: breakOver,
           body: breakBody,
@@ -315,7 +384,7 @@ class ReminderRepository {
     final what = taskTitle == null ? '' : ' em "$taskTitle"';
     return [
       PlannedReminder(
-        id: pomodoroPhaseEndId,
+        id: pomodoroFocusEndId,
         at: endsAt,
         title: 'Bloco de foco feito!',
         body:

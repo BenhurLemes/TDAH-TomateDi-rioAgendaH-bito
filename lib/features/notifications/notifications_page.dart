@@ -82,6 +82,17 @@ class _Body extends StatelessWidget {
           value: s.pomodoro,
           onChanged: (v) => save(s.copyWith(pomodoro: v)),
         ),
+        if (c.notifier.hasTimer)
+          SwitchListTile(
+            secondary: const Icon(Icons.av_timer),
+            title: const Text('Contagem do pomodoro na barra'),
+            subtitle: const Text(
+              'Mostra o tempo que falta nas notificações enquanto o foco '
+              'ou a pausa correm',
+            ),
+            value: s.pomodoroTimer,
+            onChanged: (v) => save(s.copyWith(pomodoroTimer: v)),
+          ),
         const SizedBox(height: 16),
         Text('Quando', style: theme.textTheme.titleMedium),
         ListTile(

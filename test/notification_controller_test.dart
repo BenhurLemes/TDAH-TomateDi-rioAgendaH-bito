@@ -35,6 +35,15 @@ class FakeNotifier implements Notifier {
 
   @override
   Future<void> showNow(PlannedReminder r) async => shown.add(r);
+
+  final timers = <PomodoroTimerNotice?>[];
+
+  @override
+  bool get hasTimer => true;
+
+  @override
+  Future<void> showTimer(PomodoroTimerNotice? notice) async =>
+      timers.add(notice);
 }
 
 void main() {
@@ -134,6 +143,67 @@ void main() {
     await c.saveSettings(c.settings.copyWith(pomodoro: false));
     await settle();
     expect(notifier.current, isEmpty);
+  });
+
+  test('fim do foco com o app aberto: a pausa não toma o lugar do aviso do '
+      'foco', () async {
+    pomodoro.startFocus();
+    await settle();
+    final focusEnd = notifier.current.first;
+    expect(focusEnd.id, pomodoroFocusEndId);
+    expect(focusEnd.at, DateTime(2026, 12, 1, 9, 25));
+    final breakEnd = notifier.current.last;
+    expect(breakEnd.id, pomodoroBreakEndId);
+
+    // O foco acaba enquanto o app conta: a lista nova só tem o fim da pausa,
+    // com o mesmo número e hora de antes (nada é trocado no sistema).
+    now = DateTime(2026, 12, 1, 9, 25);
+    pomodoro.tick();
+    await settle();
+    expect(pomodoro.phase, PomodoroPhase.pausaCurta);
+    expect(notifier.current, [breakEnd]);
+    expect(notifier.current.where((r) => r.id == pomodoroFocusEndId), isEmpty);
+  });
+
+  test('contagem na barra: corre, pausa, para e pode ser desligada', () async {
+    final id = await tasks.add(title: 'Estudar');
+    final task = (await tasks.getById(id))!;
+    await settle();
+
+    pomodoro.focusOn(task);
+    await settle();
+    final running = notifier.timers.last!;
+    expect(running.title, 'Foco: Estudar');
+    expect(running.endsAt, DateTime(2026, 12, 1, 9, 25));
+    final sent = notifier.timers.length;
+
+    // O relógio anda: a contagem é a mesma, nada é reenviado.
+    now = now.add(const Duration(seconds: 5));
+    pomodoro.tick();
+    await settle();
+    expect(notifier.timers.length, sent);
+
+    pomodoro.pause();
+    await settle();
+    expect(notifier.timers.last!.endsAt, isNull);
+    expect(notifier.timers.last!.title, contains('pausado'));
+    expect(notifier.timers.last!.body, contains('25 min'));
+
+    pomodoro.resume();
+    await settle();
+    expect(notifier.timers.last!.endsAt, isNotNull);
+
+    await c.saveSettings(c.settings.copyWith(pomodoroTimer: false));
+    await settle();
+    expect(notifier.timers.last, isNull);
+
+    await c.saveSettings(c.settings.copyWith(pomodoroTimer: true));
+    await settle();
+    expect(notifier.timers.last, isNotNull);
+
+    pomodoro.stop();
+    await settle();
+    expect(notifier.timers.last, isNull);
   });
 
   test('testar aviso mostra na hora', () async {
