@@ -9,7 +9,11 @@ import '../tray/autostart.dart';
 import 'system_notifier.dart';
 
 export '../../data/reminder_repository.dart'
-    show ReminderSettings, PlannedReminder, ReminderChannel;
+    show
+        ReminderSettings,
+        PlannedReminder,
+        ReminderChannel,
+        PomodoroTimerNotice;
 export 'system_notifier.dart' show NotifierStatus;
 
 /// Mantém os avisos do sistema em dia com as tasks, a agenda e o pomodoro.
@@ -47,6 +51,7 @@ class NotificationController extends ChangeNotifier {
   NotifierStatus _status = NotifierStatus.desconhecido;
   List<PlannedReminder> _agenda = const [];
   List<PlannedReminder> _pomodoro = const [];
+  PomodoroTimerNotice? _timer;
   List<PlannedReminder>? _lastSent;
   final _taskTitles = <int, String?>{};
 
@@ -185,7 +190,8 @@ class NotificationController extends ChangeNotifier {
     if (_disposed) return;
     final p = pomodoro;
     var list = const <PlannedReminder>[];
-    if (p != null && _settings.pomodoro && p.isRunning) {
+    PomodoroTimerNotice? timer;
+    if (p != null && (p.isRunning || p.isPaused)) {
       final id = p.taskId;
       String? title;
       if (id != null) {
@@ -193,18 +199,38 @@ class NotificationController extends ChangeNotifier {
             ? _taskTitles[id]
             : _taskTitles[id] = await repo.taskTitle(id);
       }
-      final endsAt = _clock().add(p.remaining);
-      list = ReminderRepository.planPomodoro(
-        phase: p.phase,
-        // Arredonda para o segundo: `remaining` muda um pouquinho a cada
-        // conta e não pode parecer uma mudança.
-        endsAt: DateTime.fromMillisecondsSinceEpoch(
-          (endsAt.millisecondsSinceEpoch / 1000).round() * 1000,
-        ),
-        settings: p.settings,
-        blocksInCycle: p.blocksInCycle,
-        taskTitle: title,
+      if (_disposed) return;
+      // Arredonda para o segundo: `remaining` muda um pouquinho a cada
+      // conta e não pode parecer uma mudança.
+      final endsAt = DateTime.fromMillisecondsSinceEpoch(
+        (_clock().add(p.remaining).millisecondsSinceEpoch / 1000).round() *
+            1000,
       );
+      if (_settings.pomodoro && p.isRunning) {
+        list = ReminderRepository.planPomodoro(
+          phase: p.phase,
+          endsAt: endsAt,
+          settings: p.settings,
+          blocksInCycle: p.blocksInCycle,
+          taskTitle: title,
+        );
+      }
+      if (_settings.pomodoroTimer) {
+        timer = PomodoroTimerNotice.of(
+          phase: p.phase,
+          endsAt: p.isRunning ? endsAt : null,
+          pausedRemaining: p.isPaused ? p.remaining : null,
+          taskTitle: title,
+        );
+      }
+    }
+    if (force || timer != _timer) {
+      _timer = timer;
+      try {
+        await notifier.showTimer(timer);
+      } on Object catch (e) {
+        debugPrint('Avisos: falha na contagem do pomodoro: $e');
+      }
     }
     if (!force && listEquals(list, _pomodoro)) return;
     _pomodoro = list;
@@ -230,6 +256,8 @@ class NotificationController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    // A contagem não pode ficar presa na barra com o app saindo.
+    if (_timer != null) unawaited(notifier.showTimer(null));
     _changesSub?.cancel();
     pomodoro?.removeListener(_onPomodoro);
     _lifecycle?.dispose();

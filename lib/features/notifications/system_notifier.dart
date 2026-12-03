@@ -32,6 +32,9 @@ abstract class Notifier {
   /// eles só aparecem enquanto o app estiver aberto.
   bool get worksWhenClosed;
 
+  /// Dá para deixar a contagem do pomodoro fixa na barra (Android).
+  bool get hasTimer;
+
   Future<NotifierStatus> init();
 
   /// Pede para o usuário liberar os avisos (Android 13+).
@@ -42,6 +45,10 @@ abstract class Notifier {
 
   /// Mostra um aviso agora (botão "testar").
   Future<void> showNow(PlannedReminder r);
+
+  /// Deixa fixa na barra de notificações a contagem do pomodoro (ou tira,
+  /// com `null`). Só faz algo onde o sistema tem contagem (Android).
+  Future<void> showTimer(PomodoroTimerNotice? notice);
 }
 
 /// Avisos de verdade, pelo `flutter_local_notifications`.
@@ -74,6 +81,9 @@ class SystemNotifier implements Notifier {
 
   @override
   bool get worksWhenClosed => Platform.isAndroid || Platform.isWindows;
+
+  @override
+  bool get hasTimer => Platform.isAndroid;
 
   AndroidFlutterLocalNotificationsPlugin? get _android => _plugin
       .resolvePlatformSpecificImplementation<
@@ -162,8 +172,10 @@ class SystemNotifier implements Notifier {
     for (final MapEntry(key: id, value: old) in applied.entries) {
       if (next[id] == old) continue;
       // Só cancela o que ainda não apareceu: cancelar um aviso que já foi
-      // mostrado apagaria ele da bandeja de notificações.
-      if (old.at.isAfter(now)) await _cancel(id);
+      // mostrado apagaria ele da bandeja de notificações. E o que está para
+      // aparecer agora fica: quando o foco acaba com o app aberto, a lista
+      // é refeita no mesmo segundo e não pode levar junto o aviso do fim.
+      if (old.at.isAfter(soon)) await _cancel(id);
     }
     for (final r in next.values) {
       if (applied[r.id] == r) continue;
@@ -210,6 +222,60 @@ class SystemNotifier implements Notifier {
       title: r.title,
       body: r.body,
       notificationDetails: _details(r.channel),
+    );
+  }
+
+  PomodoroTimerNotice? _timer;
+  bool _timerSent = false;
+
+  @override
+  Future<void> showTimer(PomodoroTimerNotice? notice) {
+    final run = _queue.then((_) => _showTimer(notice));
+    _queue = run.catchError((Object _) {});
+    return run;
+  }
+
+  Future<void> _showTimer(PomodoroTimerNotice? notice) async {
+    if (!_ready || !_isAndroid) return;
+    // A primeira vez sempre aplica: tira uma contagem que tenha sobrado de
+    // quando o app foi fechado.
+    if (_timerSent && notice == _timer) return;
+    _timerSent = true;
+    _timer = notice;
+    if (notice == null) {
+      await _plugin.cancel(id: pomodoroTimerId);
+      return;
+    }
+    final ends = notice.endsAt;
+    final left = ends?.difference(_clock());
+    await _plugin.show(
+      id: pomodoroTimerId,
+      title: notice.title,
+      body: notice.body,
+      notificationDetails: NotificationDetails(
+        android: AndroidNotificationDetails(
+          'pomodoro_contagem',
+          'Pomodoro: contagem',
+          channelDescription:
+              'Tempo do foco ou da pausa, fixo na barra enquanto corre',
+          // Discreto: sem som nem vibração; quem apita é o aviso do fim.
+          importance: Importance.low,
+          priority: Priority.low,
+          category: AndroidNotificationCategory.progress,
+          ongoing: true,
+          autoCancel: false,
+          onlyAlertOnce: true,
+          silent: true,
+          showWhen: ends != null,
+          when: ends?.millisecondsSinceEpoch,
+          usesChronometer: ends != null,
+          chronometerCountDown: ends != null,
+          // Some sozinha no fim, mesmo se o app tiver sido fechado.
+          timeoutAfter: left == null || left.isNegative
+              ? null
+              : left.inMilliseconds,
+        ),
+      ),
     );
   }
 
