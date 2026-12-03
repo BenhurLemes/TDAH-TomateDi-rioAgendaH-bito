@@ -14,6 +14,10 @@ abstract interface class UpdateInstaller {
   /// No Android abre o instalador do sistema; no Windows/Linux troca os
   /// arquivos na mesma pasta e reinicia o app (não volta).
   Future<void> install(AppRelease release, DownloadProgress onProgress);
+
+  /// Se a última troca de arquivos (Windows/Linux) falhou, o motivo; lê uma
+  /// vez só. Nulo se deu certo ou se não houve troca.
+  Future<String?> takeLastFailure();
 }
 
 /// Erro com texto para mostrar na tela.
@@ -35,17 +39,44 @@ class SystemUpdateInstaller implements UpdateInstaller {
 
   static const _channel = MethodChannel('tdah/atualizacao');
 
+  /// Pasta de trabalho da atualização (dentro da pasta temporária).
+  static Future<Directory> _workDir() async {
+    final tmp = (await getTemporaryDirectory()).path;
+    return Directory(_native('$tmp/atualizacao'));
+  }
+
+  /// No Windows, só barras invertidas (caminhos sem mistura).
+  static String _native(String path) =>
+      Platform.isWindows ? path.replaceAll('/', r'\') : path;
+
+  static const _resultName = 'resultado.txt';
+
+  @override
+  Future<String?> takeLastFailure() async {
+    if (platform == UpdatePlatform.android) return null;
+    if (platform == UpdatePlatform.windows) await removeOldFiles(appDir);
+    try {
+      final file = File(_native('${(await _workDir()).path}/$_resultName'));
+      if (!await file.exists()) return null;
+      final text = (await file.readAsString()).trim();
+      await file.delete();
+      if (text.startsWith('ok')) return null;
+      return 'A última atualização não conseguiu trocar os arquivos do app '
+          '($text). Feche outras janelas do TDAH e tente de novo.';
+    } on FileSystemException {
+      return null;
+    }
+  }
+
   @override
   Future<void> install(AppRelease release, DownloadProgress onProgress) async {
-    final work = Directory(
-      '${(await getTemporaryDirectory()).path}/atualizacao',
-    );
+    final work = await _workDir();
     if (await work.exists()) await work.delete(recursive: true);
     await work.create(recursive: true);
 
     if (platform != UpdatePlatform.android) await _checkWritable();
 
-    final file = File('${work.path}/${platform.assetName}');
+    final file = File(_native('${work.path}/${platform.assetName}'));
     await _download(release.download, file, onProgress);
 
     switch (platform) {
@@ -54,7 +85,7 @@ class SystemUpdateInstaller implements UpdateInstaller {
           'caminho': file.path,
         });
       case UpdatePlatform.windows || UpdatePlatform.linux:
-        final fresh = Directory('${work.path}/nova');
+        final fresh = Directory(_native('${work.path}/nova'));
         await _extract(file, fresh);
         await _restartInto(fresh, work);
     }
@@ -119,7 +150,7 @@ class SystemUpdateInstaller implements UpdateInstaller {
     await to.create(recursive: true);
     final ProcessResult r;
     if (platform == UpdatePlatform.windows) {
-      r = await Process.run('powershell', [
+      r = await Process.run(_powershell, [
         '-NoProfile',
         '-NonInteractive',
         '-Command',
@@ -129,85 +160,136 @@ class SystemUpdateInstaller implements UpdateInstaller {
     } else {
       r = await Process.run('tar', ['-xzf', archive.path, '-C', to.path]);
     }
-    if (r.exitCode != 0 || !await File('${to.path}/$_exeName').exists()) {
+    if (r.exitCode != 0 ||
+        !await File(_native('${to.path}/$_exeName')).exists()) {
       throw const UpdateException(
         'O arquivo baixado não tem o app. Tente de novo mais tarde.',
       );
     }
   }
 
-  /// Deixa um script esperando o app fechar; ele copia os arquivos novos por
-  /// cima dos antigos (mesma pasta) e abre o app de novo.
+  /// Windows: troca os arquivos aqui mesmo, com o app aberto (o Windows
+  /// deixa renomear o .exe e as DLLs em uso, só não deixa sobrescrever), abre
+  /// a versão nova e fecha esta. Não depende de script de fora: antes um
+  /// PowerShell esperava o app fechar, mas no Windows ele não chegava a rodar.
+  /// Linux: um script espera o app fechar, copia por cima e reabre.
   Future<void> _restartInto(Directory fresh, Directory work) async {
     final dir = appDir.path;
     final exe = Platform.resolvedExecutable;
     if (platform == UpdatePlatform.windows) {
-      final script = File('${work.path}/atualizar.ps1');
-      await script.writeAsString(
-        windowsScript(
-          pid: pid,
-          from: fresh.path,
-          to: dir,
-          exe: exe,
-          log: '${work.path}/atualizar.log',
-        ),
+      try {
+        await swapFiles(fresh, appDir);
+      } on FileSystemException catch (e) {
+        throw UpdateException(
+          'Não deu para trocar os arquivos do app '
+          '(${e.osError?.message ?? e.message}). Nada mudou: o app continua '
+          'na versão atual.',
+        );
+      }
+      await Process.start(
+        exe,
+        const [],
+        workingDirectory: dir,
+        mode: ProcessStartMode.detached,
       );
-      await Process.start('powershell', [
-        '-NoProfile',
-        '-ExecutionPolicy',
-        'Bypass',
-        '-WindowStyle',
-        'Hidden',
-        '-File',
-        script.path,
-      ], mode: ProcessStartMode.detached);
-    } else {
-      final script = File('${work.path}/atualizar.sh');
-      await script.writeAsString(
-        linuxScript(pid: pid, from: fresh.path, to: dir, exe: exe),
-      );
-      await Process.start('sh', [script.path], mode: ProcessStartMode.detached);
+      // Dá tempo da versão nova abrir antes de fechar esta.
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      exit(0);
     }
+    final script = File('${work.path}/atualizar.sh');
+    await script.writeAsString(
+      linuxScript(
+        pid: pid,
+        from: fresh.path,
+        to: dir,
+        exe: exe,
+        result: '${work.path}/$_resultName',
+      ),
+    );
+    await Process.start('sh', [script.path], mode: ProcessStartMode.detached);
     exit(0);
+  }
+
+  /// Sufixo dos arquivos antigos deixados de lado na troca (apagados na
+  /// próxima vez que o app abre).
+  static const oldSuffix = '.antigo';
+
+  /// Coloca os arquivos de [from] em [to]: cada arquivo que já existe é
+  /// renomeado para `*.antigo` e o novo é copiado no lugar. Se algo falhar no
+  /// meio, desfaz tudo e a pasta fica como estava.
+  static Future<void> swapFiles(Directory from, Directory to) async {
+    final done = <(File, File?)>[];
+    try {
+      await for (final entity in from.list(recursive: true)) {
+        if (entity is! File) continue;
+        final rel = entity.path.substring(from.path.length + 1);
+        final target = File('${to.path}${Platform.pathSeparator}$rel');
+        await target.parent.create(recursive: true);
+        File? backup;
+        if (await target.exists()) {
+          backup = File('${target.path}$oldSuffix');
+          if (await backup.exists()) await backup.delete();
+          await target.rename(backup.path);
+        }
+        done.add((target, backup));
+        await entity.copy(target.path);
+      }
+    } on FileSystemException {
+      for (final (target, backup) in done.reversed) {
+        try {
+          if (await target.exists()) await target.delete();
+          if (backup != null) await backup.rename(target.path);
+        } on FileSystemException {
+          // Segue desfazendo o resto.
+        }
+      }
+      rethrow;
+    }
+  }
+
+  /// Apaga os `*.antigo` que a última troca deixou (já não estão em uso).
+  static Future<void> removeOldFiles(Directory dir) async {
+    try {
+      await for (final entity in dir.list(recursive: true)) {
+        if (entity is File && entity.path.endsWith(oldSuffix)) {
+          try {
+            await entity.delete();
+          } on FileSystemException {
+            // Ainda em uso: fica para a próxima.
+          }
+        }
+      }
+    } on FileSystemException {
+      // Pasta sem acesso: nada a limpar.
+    }
+  }
+
+  /// Caminho completo: não depende do PATH do usuário.
+  static String get _powershell {
+    final root = Platform.environment['SystemRoot'] ?? r'C:\Windows';
+    final full = '$root\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+    return File(full).existsSync() ? full : 'powershell';
   }
 
   static String _psQuote(String s) => "'${s.replaceAll("'", "''")}'";
 
   static String _shQuote(String s) => "'${s.replaceAll("'", r"'\''")}'";
 
-  static String windowsScript({
-    required int pid,
-    required String from,
-    required String to,
-    required String exe,
-    required String log,
-  }) =>
-      '''
-\$ErrorActionPreference = 'SilentlyContinue'
-Wait-Process -Id $pid -Timeout 60
-\$ok = \$false
-for (\$i = 0; \$i -lt 30 -and -not \$ok; \$i++) {
-  try {
-    Copy-Item -Path (Join-Path ${_psQuote(from)} '*') -Destination ${_psQuote(to)} -Recurse -Force -ErrorAction Stop
-    \$ok = \$true
-  } catch {
-    Start-Sleep -Milliseconds 500
-  }
-}
-"Atualizado: \$ok" | Out-File -FilePath ${_psQuote(log)}
-Start-Process -FilePath ${_psQuote(exe)}
-''';
-
   static String linuxScript({
     required int pid,
     required String from,
     required String to,
     required String exe,
+    required String result,
   }) =>
       '''
 #!/bin/sh
 while kill -0 $pid 2>/dev/null; do sleep 0.3; done
-cp -rf ${_shQuote('$from/.')} ${_shQuote('$to/')}
+if cp -rf ${_shQuote('$from/.')} ${_shQuote('$to/')}; then
+  echo ok > ${_shQuote(result)}
+else
+  echo "cp terminou com erro" > ${_shQuote(result)}
+fi
 chmod +x ${_shQuote(exe)}
 nohup ${_shQuote(exe)} >/dev/null 2>&1 &
 ''';

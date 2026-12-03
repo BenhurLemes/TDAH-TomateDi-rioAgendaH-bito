@@ -65,9 +65,16 @@ class UpdateController extends ChangeNotifier {
 
   /// Procura agora e depois de tempos em tempos. Só em versões do CI: num
   /// `flutter run` não faz sentido trocar pelo app publicado.
-  void start({Duration every = const Duration(hours: 6)}) {
+  ///
+  /// Antes, confere se a última troca de arquivos falhou e mostra o motivo.
+  Future<void> start({Duration every = const Duration(hours: 6)}) async {
+    final failure = await installer.takeLastFailure();
+    if (failure != null) {
+      _fail(failure);
+    }
     if (currentBuild == 0) return;
-    unawaited(check());
+    // Com falha na tela, espera a pessoa tocar em "Procurar atualização".
+    if (failure == null) unawaited(check());
     _timer = Timer.periodic(every, (_) {
       if (!busy) unawaited(check());
     });
