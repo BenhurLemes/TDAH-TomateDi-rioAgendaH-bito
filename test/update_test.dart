@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -39,6 +40,14 @@ UpdateChecker _checker(
 class _FakeInstaller implements UpdateInstaller {
   AppRelease? installed;
   Object? failWith;
+  String? lastFailure;
+
+  @override
+  Future<String?> takeLastFailure() async {
+    final f = lastFailure;
+    lastFailure = null;
+    return f;
+  }
 
   @override
   Future<void> install(AppRelease release, DownloadProgress onProgress) async {
@@ -168,6 +177,7 @@ void main() {
         from: '/tmp/atualizacao/nova',
         to: "/home/eu/Apps/TDAH d'ouro",
         exe: "/home/eu/Apps/TDAH d'ouro/tdah_app",
+        result: '/tmp/atualizacao/resultado.txt',
       );
       expect(s, contains('kill -0 123'));
       expect(
@@ -179,26 +189,74 @@ void main() {
       expect(s, contains(r"nohup '/home/eu/Apps/TDAH d'\''ouro/tdah_app'"));
     });
 
-    test('Windows espera o app fechar, copia na mesma pasta e reabre', () {
-      final s = SystemUpdateInstaller.windowsScript(
-        pid: 77,
-        from: r'C:\Temp\nova',
-        to: r'C:\Apps\TDAH',
-        exe: r'C:\Apps\TDAH\tdah_app.exe',
-        log: r'C:\Temp\log.txt',
-      );
-      expect(s, contains('Wait-Process -Id 77'));
+    test('Windows troca os arquivos com o app aberto e limpa depois', () async {
+      final base = await Directory.systemTemp.createTemp('tdah_troca_');
+      final from = Directory('${base.path}/nova');
+      final to = Directory('${base.path}/app');
+      await File('${from.path}/data/app.so').create(recursive: true);
+      await File('${from.path}/data/app.so').writeAsString('novo so');
+      await File('${from.path}/tdah_app.exe').writeAsString('novo exe');
+      await File('${to.path}/data/app.so').create(recursive: true);
+      await File('${to.path}/data/app.so').writeAsString('velho so');
+      await File('${to.path}/tdah_app.exe').writeAsString('velho exe');
+      await File('${to.path}/sobra.dll').writeAsString('fica');
+
+      await SystemUpdateInstaller.swapFiles(from, to);
+      expect(await File('${to.path}/tdah_app.exe').readAsString(), 'novo exe');
+      expect(await File('${to.path}/data/app.so').readAsString(), 'novo so');
+      expect(await File('${to.path}/sobra.dll').readAsString(), 'fica');
       expect(
-        s,
-        contains(
-          r"Copy-Item -Path (Join-Path 'C:\Temp\nova' '*') -Destination 'C:\Apps\TDAH'",
-        ),
+        await File('${to.path}/tdah_app.exe.antigo').readAsString(),
+        'velho exe',
       );
-      expect(
-        s,
-        contains(r"Start-Process -FilePath 'C:\Apps\TDAH\tdah_app.exe'"),
-      );
+
+      await SystemUpdateInstaller.removeOldFiles(to);
+      expect(await File('${to.path}/tdah_app.exe.antigo').exists(), isFalse);
+      expect(await File('${to.path}/data/app.so.antigo').exists(), isFalse);
+      await base.delete(recursive: true);
     });
+
+    test('se a troca falha no meio, a pasta volta como estava', () async {
+      final base = await Directory.systemTemp.createTemp('tdah_troca_');
+      final from = Directory('${base.path}/nova');
+      final to = Directory('${base.path}/app');
+      await File('${from.path}/a.txt').create(recursive: true);
+      await File('${from.path}/a.txt').writeAsString('novo');
+      await File('${from.path}/b.txt').writeAsString('novo');
+      await File('${to.path}/a.txt').create(recursive: true);
+      await File('${to.path}/a.txt').writeAsString('velho');
+      // Uma pasta com o nome do arquivo impede a cópia de "b.txt".
+      await Directory('${to.path}/b.txt').create();
+
+      await expectLater(
+        SystemUpdateInstaller.swapFiles(from, to),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(await File('${to.path}/a.txt').readAsString(), 'velho');
+      expect(await File('${to.path}/a.txt.antigo').exists(), isFalse);
+      await base.delete(recursive: true);
+    });
+  });
+
+  test('mostra quando a última troca de arquivos falhou', () async {
+    final installer = _FakeInstaller()..lastFailure = 'Não trocou os arquivos';
+    var calls = 0;
+    final c = UpdateController(
+      checker: UpdateChecker(
+        platform: UpdatePlatform.windows,
+        fetch: (_) async {
+          calls++;
+          return null;
+        },
+      ),
+      installer: installer,
+      currentBuild: 40,
+    );
+    await c.start();
+    expect(c.status, UpdateStatus.error);
+    expect(c.error, 'Não trocou os arquivos');
+    expect(calls, 0);
+    c.dispose();
   });
 
   testWidgets('cartão mostra a versão nova e o botão de atualizar', (

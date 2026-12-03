@@ -94,5 +94,5 @@ Future<void> main() async {
   // Depois de abrir a tela: no Android 13+ pode aparecer o pedido de
   // permissão para mandar avisos.
   unawaited(notifications.start());
-  updates?.start();
+  unawaited(updates?.start());
 }
