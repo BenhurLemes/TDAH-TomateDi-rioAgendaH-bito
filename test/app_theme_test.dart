@@ -94,4 +94,93 @@ void main() {
       );
     }
   });
+
+  test('claridade pelo horário: escuro à noite, claro de dia, suave', () {
+    DateTime at(int h, [int m = 0]) => DateTime(2026, 12, 3, h, m);
+    expect(daylightAt(at(0)), 0);
+    expect(daylightAt(at(5, 59)), 0);
+    expect(daylightAt(at(7, 30)), closeTo(0.5, 0.001));
+    expect(daylightAt(at(9)), 1);
+    expect(daylightAt(at(13)), 1);
+    expect(daylightAt(at(18, 30)), closeTo(0.5, 0.001));
+    expect(daylightAt(at(20)), 0);
+    expect(daylightAt(at(23)), 0);
+    // Sem pulos: de minuto em minuto muda pouco.
+    for (var m = 0; m < 24 * 60; m++) {
+      final a = daylightAt(DateTime(2026, 12, 3).add(Duration(minutes: m)));
+      final b = daylightAt(DateTime(2026, 12, 3).add(Duration(minutes: m + 1)));
+      expect((a - b).abs(), lessThan(0.02), reason: 'minuto $m');
+    }
+  });
+
+  test('de dia o fundo clareia e o texto continua claro e legível', () {
+    final night = AppPalette.standard;
+    expect(night.withDaylight(0), same(night));
+    final day = night.withDaylight(1);
+    // Clareia de verdade (azul médio), mas não vira tema claro.
+    expect(
+      day.background.computeLuminance(),
+      greaterThan(night.background.computeLuminance() * 3),
+    );
+    expect(day.surface.computeLuminance(), lessThan(0.1));
+    // Continua azul.
+    expect(day.background.b, greaterThan(day.background.r));
+    // Texto claro (nada de letra escura) e sem branco puro.
+    expect(
+      day.text.computeLuminance(),
+      greaterThan(night.text.computeLuminance()),
+    );
+    expect(day.text, isNot(const Color(0xFFFFFFFF)));
+    expect(day.onPrimary.computeLuminance(), greaterThan(0.5));
+  });
+
+  test('claridade mantém o contraste com qualquer cor base', () {
+    final palettes = [
+      AppPalette.standard,
+      for (var hue = 0; hue < 360; hue += 10)
+        for (final k in [0.0, 1.0, AppPalette.maxIntensity])
+          AppPalette.tinted(hue: hue.toDouble(), intensity: k),
+    ];
+    for (final (i, base) in palettes.indexed) {
+      for (final level in [0.25, 0.5, 0.75, 1.0]) {
+        final p = base.withDaylight(level);
+        final s = buildAppTheme(p).colorScheme;
+        final why = 'paleta $i, claridade $level';
+        expect(s.brightness, Brightness.dark, reason: why);
+        expect(contrastRatio(p.text, p.surface), greaterThan(7), reason: why);
+        expect(
+          contrastRatio(p.textMuted, p.surface),
+          greaterThan(4.5),
+          reason: why,
+        );
+        expect(p.text, isNot(const Color(0xFFFFFFFF)), reason: why);
+        expect(p.onPrimary.computeLuminance(), greaterThan(0.5), reason: why);
+        expect(
+          contrastRatio(s.onPrimary, s.primaryFill),
+          greaterThan(4.5),
+          reason: why,
+        );
+        expect(
+          contrastRatio(s.onError, s.errorFill),
+          greaterThan(4.5),
+          reason: why,
+        );
+        expect(
+          contrastRatio(p.onPrimaryContainer, p.primaryContainer),
+          greaterThan(4.5),
+          reason: why,
+        );
+        expect(
+          contrastRatio(p.primary, p.background),
+          greaterThan(4.5),
+          reason: why,
+        );
+        expect(
+          contrastRatio(AppColors.error, p.background),
+          greaterThan(4.5),
+          reason: why,
+        );
+      }
+    }
+  });
 }

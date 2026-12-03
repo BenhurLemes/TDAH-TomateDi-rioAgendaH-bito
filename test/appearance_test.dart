@@ -7,6 +7,7 @@ import 'package:tdah_app/data/appearance_repository.dart';
 import 'package:tdah_app/data/database.dart';
 import 'package:tdah_app/data/sync_repository.dart';
 import 'package:tdah_app/features/appearance/appearance_controller.dart';
+import 'package:tdah_app/features/appearance/color_page.dart';
 import 'package:tdah_app/features/sync/sync_controller.dart';
 import 'package:tdah_app/features/sync/sync_page.dart';
 import 'package:tdah_app/ui/app_theme.dart';
@@ -87,6 +88,91 @@ void main() {
 
     sync.dispose();
     await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(db.close);
+  });
+
+  test('claridade pelo horário segue o relógio e fica salva', () async {
+    final db = openDb();
+    final repo = AppearanceRepository(db);
+    var now = DateTime(2026, 12, 3, 13);
+    final c = AppearanceController(repo, clock: () => now);
+    await c.load();
+    // Desligada por padrão: tema de sempre, mesmo ao meio-dia.
+    expect(c.daylight.enabled, isFalse);
+    expect(c.palette, same(AppPalette.standard));
+
+    await c.setDaylight(const DaylightSetting(enabled: true));
+    expect(c.daylightLevel, 1);
+    expect(
+      c.theme.scaffoldBackgroundColor.computeLuminance(),
+      greaterThan(AppColors.background.computeLuminance()),
+    );
+
+    // À noite volta ao escuro de sempre, sem mexer em nada.
+    now = DateTime(2026, 12, 3, 22);
+    c.refresh();
+    expect(c.daylightLevel, 0);
+    expect(c.palette, same(AppPalette.standard));
+
+    // No meio da manhã, meio caminho; "quanto clareia" diminui tudo.
+    now = DateTime(2026, 12, 3, 7, 30);
+    c.refresh();
+    expect(c.daylightLevel, closeTo(0.5, 0.03));
+    await c.setDaylight(const DaylightSetting(enabled: true, strength: 0.5));
+    expect(c.daylightLevel, closeTo(0.25, 0.03));
+
+    // Junto com uma cor base.
+    await c.choose(const AppTint(hue: 145, intensity: 0.8));
+    expect(c.basePalette.primary, isNot(AppColors.primary));
+    expect(c.palette.background, isNot(c.basePalette.background));
+
+    final again = AppearanceController(repo, clock: () => now);
+    await again.load();
+    expect(again.daylight, const DaylightSetting(enabled: true, strength: 0.5));
+    expect(again.palette.background, c.palette.background);
+    again.dispose();
+
+    await c.setDaylight(c.daylight.copyWith(enabled: false));
+    expect(c.palette, same(c.basePalette));
+    c.dispose();
+    await db.close();
+  });
+
+  testWidgets('Ajustes > Cor do app liga a claridade pelo horário', (
+    tester,
+  ) async {
+    final db = openDb();
+    final appearance = AppearanceController(
+      AppearanceRepository(db),
+      clock: () => DateTime(2026, 12, 3, 12),
+    );
+    await tester.pumpWidget(
+      ListenableBuilder(
+        listenable: appearance,
+        builder: (context, _) => MaterialApp(
+          theme: appearance.theme,
+          home: ColorPage(controller: appearance),
+        ),
+      ),
+    );
+    final toggle = find.byKey(const Key('claridade-ligada'));
+    await tester.scrollUntilVisible(toggle, 300);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(appearance.daylight.enabled, isTrue);
+    expect(find.text('Agora: 100% da claridade máxima.'), findsOneWidget);
+    expect(
+      await tester.runAsync(AppearanceRepository(db).loadDaylight),
+      const DaylightSetting(enabled: true),
+    );
+
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(appearance.daylight.enabled, isFalse);
+    expect(find.byKey(const Key('claridade-forca')), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+    appearance.dispose();
     await tester.runAsync(db.close);
   });
 }
