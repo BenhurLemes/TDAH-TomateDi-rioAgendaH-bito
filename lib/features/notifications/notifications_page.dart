@@ -237,12 +237,21 @@ class _StatusCard extends StatelessWidget {
     );
   }
 
+  /// Sem as faixas ligadas o Windows só toca o som e guarda o aviso na
+  /// central de notificações.
+  static const _windowsNote =
+      '\n\nNo Windows o aviso fica na tela até você clicar em "Abrir" ou '
+      '"Dispensar". Se só tocar o som: Configurações do Windows > Sistema > '
+      'Notificações > TDAH > ligue "Mostrar faixas de notificação"; e, se o '
+      '"Não incomodar" estiver ligado, deixe passar lembretes e alarmes.';
+
   static String _platformNote(bool worksWhenClosed, bool tray) {
     if (worksWhenClosed) {
       return 'Os avisos chegam mesmo com o app fechado. Eles são preparados '
           'para as próximas 2 semanas toda vez que o app abre; mudanças '
           'feitas em outro aparelho só entram aqui depois que o app abrir '
-          'e sincronizar.';
+          'e sincronizar.'
+          '${Platform.isWindows ? _windowsNote : ''}';
     }
     if (tray) {
       return 'Neste sistema os avisos só aparecem com o app rodando. Fechar a '
