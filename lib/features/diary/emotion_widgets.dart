@@ -13,11 +13,10 @@ const emotionEmojis = <String>[
   '😕', '😐', '🤯', '😶', '🤒', '💔', '❤️', '🔥', '☁️', '🌧️', //
 ];
 
-/// Cor de leitura de uma emoção no fundo do tema (clareada no escuro).
+/// Cor de leitura de uma emoção no fundo escuro: sempre clareada, nunca
+/// letra escura.
 Color _ink(BuildContext context, Color color) =>
-    Theme.of(context).brightness == Brightness.dark
-    ? Color.lerp(color, Colors.white, 0.45)!
-    : Color.lerp(color, Colors.black, 0.35)!;
+    Color.lerp(color, Colors.white, 0.45)!;
 
 /// Emoji da emoção ou uma bolinha da cor dela.
 class EmotionMark extends StatelessWidget {
