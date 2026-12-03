@@ -153,6 +153,95 @@ class AppPalette {
     );
   }
 
+  /// Quanto os fundos clareiam (luminosidade HSL) com a claridade máxima.
+  static const daylightBackgroundLift = 0.15;
+
+  /// Quanto o texto e as cores claras clareiam com a claridade máxima.
+  static const daylightTextLift = 0.16;
+
+  /// Limite do texto ao clarear: nunca chega ao branco puro.
+  static const daylightTextMax = 0.93;
+
+  /// A mesma paleta mais clara, para o dia. [level] vai de 0 (noite: a
+  /// paleta como está) a 1 (meio do dia).
+  ///
+  /// Nada de letra escura: os fundos sobem de quase preto para um azul
+  /// médio (ainda escuro o bastante para o texto claro) e o texto e as
+  /// cores de destaque clareiam junto, sem chegar ao branco. Assim o
+  /// contraste continua confortável a qualquer hora. Se uma cor base mais
+  /// luminosa (ex.: âmbar) apertaria o contraste, clareia menos.
+  AppPalette withDaylight(double level) {
+    var d = level.clamp(0.0, 1.0);
+    if (d < 0.001) return this;
+    var p = _lift(d);
+    // Cores com matiz mais luminoso ficam mais claras com a mesma
+    // luminosidade HSL: reduz até o contraste voltar a ficar confortável.
+    while (!p._comfortable && d > 0.05) {
+      d -= 0.05;
+      p = _lift(d);
+    }
+    return p._comfortable ? p : this;
+  }
+
+  AppPalette _lift(double d) {
+    Color dark(Color c) {
+      final hsl = HSLColor.fromColor(c);
+      return hsl
+          .withLightness(
+            (hsl.lightness + daylightBackgroundLift * d).clamp(0.0, 1.0),
+          )
+          .toColor();
+    }
+
+    Color light(Color c) {
+      final hsl = HSLColor.fromColor(c);
+      final l = hsl.lightness;
+      if (l >= daylightTextMax) return c;
+      // Quanto mais escura a cor clara, mais ela sobe (o texto principal
+      // sobe pouco, o texto secundário e o destaque sobem mais).
+      final up = daylightTextLift * d * ((0.95 - l) / 0.35).clamp(0.0, 1.0);
+      return hsl.withLightness((l + up).clamp(0.0, daylightTextMax)).toColor();
+    }
+
+    Color any(Color c) =>
+        HSLColor.fromColor(c).lightness < 0.5 ? dark(c) : light(c);
+
+    return AppPalette(
+      background: any(background),
+      surfaceLowest: any(surfaceLowest),
+      surfaceLow: any(surfaceLow),
+      surface: any(surface),
+      surfaceHigh: any(surfaceHigh),
+      surfaceHighest: any(surfaceHighest),
+      outline: any(outline),
+      outlineVariant: any(outlineVariant),
+      text: any(text),
+      textMuted: any(textMuted),
+      primary: any(primary),
+      onPrimary: any(onPrimary),
+      primaryContainer: any(primaryContainer),
+      onPrimaryContainer: any(onPrimaryContainer),
+      inversePrimary: any(inversePrimary),
+      secondary: any(secondary),
+      secondaryContainer: any(secondaryContainer),
+      onSecondaryContainer: any(onSecondaryContainer),
+      tertiary: any(tertiary),
+      tertiaryContainer: any(tertiaryContainer),
+      onTertiaryContainer: any(onTertiaryContainer),
+    );
+  }
+
+  /// As regras de contraste do app (as mesmas dos testes).
+  bool get _comfortable =>
+      contrastRatio(text, surface) >= 7 &&
+      contrastRatio(textMuted, surface) >= 4.5 &&
+      contrastRatio(primary, background) >= 4.5 &&
+      contrastRatio(onPrimary, darkFill(primary)) >= 4.5 &&
+      contrastRatio(onPrimaryContainer, primaryContainer) >= 4.5 &&
+      contrastRatio(onSecondaryContainer, secondaryContainer) >= 4.5 &&
+      contrastRatio(onTertiaryContainer, tertiaryContainer) >= 4.5 &&
+      contrastRatio(AppColors.error, background) >= 4.5;
+
   final Color background;
   final Color surfaceLowest;
   final Color surfaceLow;
@@ -175,6 +264,40 @@ class AppPalette {
   final Color tertiaryContainer;
   final Color onTertiaryContainer;
 }
+
+/// Contraste entre duas cores (WCAG): 1 = nenhum, 21 = preto e branco.
+/// 4,5 é o mínimo confortável para texto; 7 é o do texto principal do app.
+double contrastRatio(Color a, Color b) {
+  final la = a.computeLuminance() + 0.05;
+  final lb = b.computeLuminance() + 0.05;
+  return la > lb ? la / lb : lb / la;
+}
+
+/// Claridade do tema numa hora do dia (horário local do aparelho, então
+/// segue o fuso sozinho): 0 de noite, 1 no meio do dia.
+///
+/// Clareia aos poucos de manhã ([daylightMorning]) e escurece aos poucos no
+/// fim da tarde ([daylightEvening]), com curva suave para não "pular".
+double daylightAt(DateTime t) {
+  final h = t.hour + t.minute / 60 + t.second / 3600;
+  double ease(double x) {
+    final v = x.clamp(0.0, 1.0);
+    return v * v * (3 - 2 * v);
+  }
+
+  final (ms, me) = daylightMorning;
+  final (es, ee) = daylightEvening;
+  if (h < ms || h >= ee) return 0;
+  if (h < me) return ease((h - ms) / (me - ms));
+  if (h < es) return 1;
+  return 1 - ease((h - es) / (ee - es));
+}
+
+/// Manhã: começa a clarear às 6h e chega ao máximo às 9h.
+const daylightMorning = (6.0, 9.0);
+
+/// Fim da tarde: começa a escurecer às 17h e chega ao escuro às 20h.
+const daylightEvening = (17.0, 20.0);
 
 /// Escurece uma cor para servir de fundo cheio com texto claro por cima
 /// (`onPrimary`). Mantém o matiz, então a cor continua reconhecível.

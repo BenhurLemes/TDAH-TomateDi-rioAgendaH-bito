@@ -156,7 +156,155 @@ class _Body extends StatelessWidget {
             ),
           ),
         ],
+        const SectionLabel('Claridade pelo horário'),
+        _DaylightCard(controller: controller),
       ],
+    );
+  }
+}
+
+/// Liga a claridade pelo horário e escolhe o quanto clareia, com uma faixa
+/// das 24 horas mostrando como o fundo fica em cada hora.
+class _DaylightCard extends StatelessWidget {
+  const _DaylightCard({required this.controller});
+
+  final AppearanceController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final day = controller.daylight;
+    final percent = (controller.daylightLevel * 100).round();
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SwitchListTile(
+            key: const Key('claridade-ligada'),
+            value: day.enabled,
+            title: const Text('Mais claro de dia, escuro à noite'),
+            subtitle: const Text(
+              'Segue o relógio do aparelho (e o fuso): clareia aos poucos das '
+              '6h às 9h e volta ao escuro das 17h às 20h. O texto continua '
+              'claro; de dia o fundo vira um azul médio.',
+            ),
+            onChanged: (v) => controller.setDaylight(day.copyWith(enabled: v)),
+          ),
+          if (day.enabled)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                Space.lg,
+                0,
+                Space.lg,
+                Space.md,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('Quanto clareia', style: theme.textTheme.titleSmall),
+                  Slider(
+                    key: const Key('claridade-forca'),
+                    value: day.strength,
+                    onChanged: (v) =>
+                        controller.previewDaylight(day.copyWith(strength: v)),
+                    onChangeEnd: (v) =>
+                        controller.setDaylight(day.copyWith(strength: v)),
+                  ),
+                  _DayStrip(controller: controller),
+                  const SizedBox(height: Space.sm),
+                  Text(
+                    percent == 0
+                        ? 'Agora: escuro da noite.'
+                        : 'Agora: $percent% da claridade máxima.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Faixa das 0h às 24h com a cor de fundo de cada hora e a hora de agora.
+class _DayStrip extends StatelessWidget {
+  const _DayStrip({required this.controller});
+
+  final AppearanceController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final base = controller.basePalette;
+    final now = controller.now();
+    final day = DateTime(now.year, now.month, now.day);
+    final nowFraction = (now.hour * 60 + now.minute) / (24 * 60);
+    final labels = theme.textTheme.labelSmall?.copyWith(
+      color: scheme.onSurfaceVariant,
+    );
+    return Padding(
+      // Alinha com a trilha do Slider logo acima.
+      padding: const EdgeInsets.symmetric(horizontal: Space.xl),
+      child: Column(
+        children: [
+          LayoutBuilder(
+            builder: (context, box) => SizedBox(
+              height: 24,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned.fill(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(Radii.sm),
+                        border: Border.all(color: scheme.outlineVariant),
+                        gradient: LinearGradient(
+                          colors: [
+                            for (var m = 0; m <= 24 * 60; m += 30)
+                              base
+                                  .withDaylight(
+                                    controller.levelAt(
+                                      day.add(Duration(minutes: m)),
+                                    ),
+                                  )
+                                  .surface,
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: box.maxWidth * nowFraction - 1,
+                    top: -3,
+                    bottom: -3,
+                    child: Container(
+                      width: 2,
+                      decoration: BoxDecoration(
+                        color: scheme.primary,
+                        borderRadius: BorderRadius.circular(1),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: Space.xs),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              for (final h in ['0h', '6h', '12h', '18h', '24h'])
+                Text(h, style: labels),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
