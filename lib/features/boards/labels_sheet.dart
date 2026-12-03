@@ -110,13 +110,13 @@ class _LabelsSheet extends StatelessWidget {
                                 horizontal: Space.md,
                               ),
                               decoration: BoxDecoration(
-                                color: Color(l.color).withValues(alpha: 0.85),
+                                color: colorFill(Color(l.color)),
                                 borderRadius: BorderRadius.circular(Radii.sm),
                               ),
                               child: Text(
                                 l.name,
                                 style: theme.textTheme.labelLarge?.copyWith(
-                                  color: theme.colorScheme.surface,
+                                  color: theme.colorScheme.onPrimary,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),

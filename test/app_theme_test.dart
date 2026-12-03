@@ -1,5 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:tdah_app/data/board_repository.dart';
+import 'package:tdah_app/data/tag_repository.dart';
+import 'package:tdah_app/features/agenda/event_editor_sheet.dart';
 import 'package:tdah_app/ui/app_theme.dart';
 
 void main() {
@@ -51,7 +54,16 @@ void main() {
         expect(p.text, isNot(const Color(0xFFFFFFFF)), reason: why);
         expect(contrast(p.text, p.surface), greaterThan(7), reason: why);
         expect(contrast(p.textMuted, p.surface), greaterThan(4.5), reason: why);
-        expect(contrast(p.onPrimary, p.primary), greaterThan(4.5), reason: why);
+        // Nada de letra escura: o texto sobre cor cheia é claro e a cor
+        // por baixo é que escurece.
+        expect(p.onPrimary.computeLuminance(), greaterThan(0.5), reason: why);
+        expect(p.onPrimary, isNot(const Color(0xFFFFFFFF)), reason: why);
+        expect(
+          contrast(s.onPrimary, s.primaryFill),
+          greaterThan(4.5),
+          reason: why,
+        );
+        expect(contrast(s.onError, s.errorFill), greaterThan(4.5), reason: why);
         expect(
           contrast(p.onPrimaryContainer, p.primaryContainer),
           greaterThan(4.5),
@@ -63,6 +75,23 @@ void main() {
           reason: why,
         );
       }
+    }
+  });
+
+  test('etiquetas e cores escolhidas têm texto claro legível', () {
+    double contrast(Color a, Color b) {
+      final la = a.computeLuminance() + 0.05;
+      final lb = b.computeLuminance() + 0.05;
+      return la > lb ? la / lb : lb / la;
+    }
+
+    final onColor = buildAppTheme().colorScheme.onPrimary;
+    for (final c in {...boardColors, ...tagColors, ...eventColors}) {
+      expect(
+        contrast(onColor, colorFill(Color(c))),
+        greaterThan(4),
+        reason: c.toRadixString(16),
+      );
     }
   });
 }

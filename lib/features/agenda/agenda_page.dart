@@ -476,7 +476,7 @@ class _MonthGrid extends StatelessWidget {
                     alignment: Alignment.center,
                     decoration: isSelected
                         ? BoxDecoration(
-                            color: scheme.primary,
+                            color: scheme.primaryFill,
                             shape: BoxShape.circle,
                           )
                         : isToday
@@ -718,7 +718,7 @@ class _WeekList extends StatelessWidget {
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               color: isSelected
-                                  ? scheme.primary
+                                  ? scheme.primaryFill
                                   : scheme.surfaceContainerHigh,
                               border: isToday && !isSelected
                                   ? Border.all(

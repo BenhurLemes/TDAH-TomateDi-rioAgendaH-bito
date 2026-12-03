@@ -25,10 +25,9 @@ class TagPill extends StatelessWidget {
       child: Text(
         tag.name,
         style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          // Cor da tag clareada, para ler bem no fundo escuro.
-          color: dark
-              ? Color.lerp(color, Colors.white, 0.45)
-              : Color.lerp(color, Colors.black, 0.35),
+          // Cor da tag clareada, para ler bem no fundo escuro (nunca
+          // letra escura).
+          color: Color.lerp(color, Colors.white, 0.45),
           fontWeight: FontWeight.w600,
         ),
       ),
@@ -397,7 +396,11 @@ class _TagDialogState extends State<_TagDialog> {
                     radius: 16,
                     backgroundColor: Color(c),
                     child: _color == c
-                        ? const Icon(Icons.check, size: 18, color: Colors.white)
+                        ? Icon(
+                            Icons.check,
+                            size: 18,
+                            color: Theme.of(context).colorScheme.onPrimary,
+                          )
                         : null,
                   ),
                 ),

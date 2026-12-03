@@ -2,6 +2,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/recurrence.dart';
+import '../../ui/app_theme.dart';
 
 /// Chip "Não repete" / "Toda semana (seg, qua)" com atalhos de rotina e um
 /// "Personalizar…". Usado no editor de eventos e no de tasks.
@@ -192,7 +193,7 @@ class _RecurrenceDialogState extends State<_RecurrenceDialog> {
                       label: Text(Recurrence.weekdayShort[d]!),
                       selected: _weekdays.contains(d),
                       showCheckmark: false,
-                      selectedColor: theme.colorScheme.primary,
+                      selectedColor: theme.colorScheme.primaryFill,
                       labelStyle: TextStyle(
                         color: _weekdays.contains(d)
                             ? theme.colorScheme.onPrimary

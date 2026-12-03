@@ -35,7 +35,7 @@ class LabelChip extends StatelessWidget {
         vertical: large ? Space.xs : 1,
       ),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.85),
+        color: colorFill(color),
         borderRadius: BorderRadius.circular(large ? Radii.sm : 4),
       ),
       child: empty
@@ -49,7 +49,7 @@ class LabelChip extends StatelessWidget {
                           ? theme.textTheme.labelLarge
                           : theme.textTheme.labelSmall)
                       ?.copyWith(
-                        color: theme.colorScheme.surface,
+                        color: theme.colorScheme.onPrimary,
                         fontWeight: FontWeight.w700,
                       ),
             ),
@@ -209,7 +209,7 @@ class ColorChoices extends StatelessWidget {
                   ),
                 ),
                 child: c == selected
-                    ? Icon(Icons.check, size: 18, color: scheme.surface)
+                    ? Icon(Icons.check, size: 18, color: scheme.onPrimary)
                     : null,
               ),
             ),
@@ -277,7 +277,7 @@ Future<bool> confirmDelete(
         ),
         FilledButton(
           style: FilledButton.styleFrom(
-            backgroundColor: Theme.of(context).colorScheme.error,
+            backgroundColor: Theme.of(context).colorScheme.errorFill,
             foregroundColor: Theme.of(context).colorScheme.onError,
           ),
           onPressed: () => Navigator.pop(context, true),

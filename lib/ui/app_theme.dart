@@ -24,7 +24,11 @@ abstract final class AppColors {
 
   // Cor principal: azul suave.
   static const primary = Color(0xFF7FA6DA);
-  static const onPrimary = Color(0xFF0A1628);
+
+  /// Texto e ícones sobre cor cheia (botões, etiquetas, dia escolhido).
+  /// Claro, sem ser branco puro: o app não usa letra escura em lugar nenhum.
+  /// Por isso a cor cheia por baixo é escurecida ([darkFill]).
+  static const onPrimary = Color(0xFFE6ECF4);
   static const primaryContainer = Color(0xFF1F3658);
   static const onPrimaryContainer = Color(0xFFCADCF5);
 
@@ -172,6 +176,15 @@ class AppPalette {
   final Color onTertiaryContainer;
 }
 
+/// Escurece uma cor para servir de fundo cheio com texto claro por cima
+/// (`onPrimary`). Mantém o matiz, então a cor continua reconhecível.
+Color darkFill(Color c, [double amount = 0.55]) =>
+    Color.lerp(c, Colors.black, amount)!;
+
+/// Fundo de uma etiqueta/cor escolhida pelo usuário, com texto claro por cima:
+/// escurece só um pouco para a cor continuar viva.
+Color colorFill(Color c) => darkFill(c, 0.35);
+
 /// Escala fixa de espaçamento (4/8/12/16/24/32).
 abstract final class Space {
   static const xs = 4.0;
@@ -208,7 +221,7 @@ ColorScheme _scheme(AppPalette p) => ColorScheme(
   tertiaryContainer: p.tertiaryContainer,
   onTertiaryContainer: p.onTertiaryContainer,
   error: AppColors.error,
-  onError: Color(0xFF2B0E0E),
+  onError: p.onPrimary,
   errorContainer: AppColors.errorContainer,
   onErrorContainer: AppColors.onErrorContainer,
   surface: p.background,
@@ -234,6 +247,8 @@ ColorScheme _scheme(AppPalette p) => ColorScheme(
 /// preto. Com uma paleta tingida ([AppPalette.tinted]), o mesmo tema escuro
 /// muda de cor sem perder o contraste.
 ThemeData buildAppTheme([AppPalette p = AppPalette.standard]) {
+  // Cor principal escurecida: fundo de tudo que é "cheio" com texto claro.
+  final fill = darkFill(p.primary);
   final base = ThemeData(colorScheme: _scheme(p), useMaterial3: true);
   final text = base.textTheme.copyWith(
     displayMedium: base.textTheme.displayMedium?.copyWith(
@@ -362,6 +377,8 @@ ThemeData buildAppTheme([AppPalette p = AppPalette.standard]) {
         shape: buttonShape,
         padding: buttonPadding,
         textStyle: text.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+        backgroundColor: fill,
+        foregroundColor: p.onPrimary,
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
@@ -407,6 +424,22 @@ ThemeData buildAppTheme([AppPalette p = AppPalette.standard]) {
     checkboxTheme: CheckboxThemeData(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
       side: BorderSide(color: p.outline, width: 1.5),
+      fillColor: WidgetStateProperty.resolveWith(
+        (s) => s.contains(WidgetState.selected) ? fill : Colors.transparent,
+      ),
+      checkColor: WidgetStatePropertyAll(p.onPrimary),
+    ),
+    switchTheme: SwitchThemeData(
+      trackColor: WidgetStateProperty.resolveWith(
+        (s) => s.contains(WidgetState.selected) ? fill : null,
+      ),
+      thumbColor: WidgetStateProperty.resolveWith(
+        (s) => s.contains(WidgetState.selected) ? p.onPrimary : null,
+      ),
+    ),
+    sliderTheme: SliderThemeData(
+      valueIndicatorColor: fill,
+      valueIndicatorTextStyle: text.labelMedium?.copyWith(color: p.onPrimary),
     ),
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: p.surfaceLow,
@@ -433,8 +466,21 @@ ThemeData buildAppTheme([AppPalette p = AppPalette.standard]) {
     datePickerTheme: DatePickerThemeData(
       backgroundColor: p.surfaceHigh,
       surfaceTintColor: Colors.transparent,
+      dayBackgroundColor: WidgetStateProperty.resolveWith(
+        (s) => s.contains(WidgetState.selected) ? fill : null,
+      ),
+      yearBackgroundColor: WidgetStateProperty.resolveWith(
+        (s) => s.contains(WidgetState.selected) ? fill : null,
+      ),
+      confirmButtonStyle: TextButton.styleFrom(foregroundColor: p.primary),
     ),
-    timePickerTheme: TimePickerThemeData(backgroundColor: p.surfaceHigh),
+    timePickerTheme: TimePickerThemeData(
+      backgroundColor: p.surfaceHigh,
+      dialHandColor: fill,
+      dialTextColor: WidgetStateColor.resolveWith(
+        (s) => s.contains(WidgetState.selected) ? p.onPrimary : p.text,
+      ),
+    ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       backgroundColor: p.surfaceHighest,
@@ -448,10 +494,7 @@ ThemeData buildAppTheme([AppPalette p = AppPalette.standard]) {
       color: p.primary,
       linearTrackColor: p.surfaceHighest,
     ),
-    badgeTheme: BadgeThemeData(
-      backgroundColor: p.primary,
-      textColor: p.onPrimary,
-    ),
+    badgeTheme: BadgeThemeData(backgroundColor: fill, textColor: p.onPrimary),
     expansionTileTheme: ExpansionTileThemeData(
       shape: Border(),
       collapsedShape: Border(),
@@ -466,4 +509,11 @@ ThemeData buildAppTheme([AppPalette p = AppPalette.standard]) {
 extension StatusColors on ColorScheme {
   Color get success => AppColors.success;
   Color get warning => AppColors.warning;
+
+  /// Cor principal escurecida, para fundos cheios com texto claro
+  /// ([onPrimary]) por cima, como o dia escolhido na agenda.
+  Color get primaryFill => darkFill(primary);
+
+  /// Vermelho escurecido, para botões cheios de apagar (texto [onError]).
+  Color get errorFill => darkFill(error);
 }
