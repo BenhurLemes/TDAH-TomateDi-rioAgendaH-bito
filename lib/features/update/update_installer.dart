@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'curl_fallback.dart';
 import 'update_checker.dart';
 
 /// Recebe de 0 a 1 enquanto baixa (nulo se o tamanho é desconhecido).
@@ -22,9 +23,12 @@ abstract interface class UpdateInstaller {
 
 /// Erro com texto para mostrar na tela.
 class UpdateException implements Exception {
-  const UpdateException(this.message);
+  const UpdateException(this.message, {this.network = false});
 
   final String message;
+
+  /// Falha de conexão (vale tentar por outro caminho).
+  final bool network;
 
   @override
   String toString() => message;
@@ -111,7 +115,27 @@ class SystemUpdateInstaller implements UpdateInstaller {
     }
   }
 
+  /// Pelo `HttpClient` do Dart; no computador, se a conexão dele falhar
+  /// (certificado, proxy), tenta de novo pelo `curl` do sistema.
   static Future<void> _download(
+    Uri url,
+    File to,
+    DownloadProgress onProgress,
+  ) async {
+    try {
+      await _dartDownload(url, to, onProgress);
+    } on UpdateException catch (e) {
+      if (!CurlFallback.available || !e.network) rethrow;
+      onProgress(null);
+      try {
+        await CurlFallback.download(url, to);
+      } on Object {
+        throw e;
+      }
+    }
+  }
+
+  static Future<void> _dartDownload(
     Uri url,
     File to,
     DownloadProgress onProgress,
@@ -138,9 +162,20 @@ class SystemUpdateInstaller implements UpdateInstaller {
         await sink.close();
       }
     } on SocketException {
-      throw const UpdateException('Sem internet para baixar a atualização.');
+      throw const UpdateException(
+        'Sem internet para baixar a atualização.',
+        network: true,
+      );
+    } on TlsException {
+      throw const UpdateException(
+        'O sistema não aceitou o certificado do GitHub ao baixar.',
+        network: true,
+      );
     } on TimeoutException {
-      throw const UpdateException('O download parou. Tente de novo.');
+      throw const UpdateException(
+        'O download parou. Tente de novo.',
+        network: true,
+      );
     } finally {
       client.close();
     }

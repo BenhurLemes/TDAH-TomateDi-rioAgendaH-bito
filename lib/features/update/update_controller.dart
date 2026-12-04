@@ -96,8 +96,11 @@ class UpdateController extends ChangeNotifier {
         _release = null;
         _set(UpdateStatus.upToDate);
       }
-    } on Object {
-      _fail('Não deu para procurar atualização. Confira a internet.');
+    } on Object catch (e) {
+      _fail(
+        'Não deu para procurar atualização: '
+        '${UpdateChecker.describeError(e)}.',
+      );
     }
   }
 
