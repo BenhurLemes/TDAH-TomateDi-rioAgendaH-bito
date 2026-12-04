@@ -27,9 +27,15 @@ Map<String, dynamic> _release(String tag, {List<String>? assets}) => {
 UpdateChecker _checker(
   Object? json, {
   UpdatePlatform p = UpdatePlatform.linux,
+  Uri? page,
 }) => UpdateChecker(
   platform: p,
   repo: 'x/y',
+  resolve: (url) async {
+    expect(url.toString(), 'https://github.com/x/y/releases/latest');
+    if (page == null) throw const SocketException('sem rede');
+    return page;
+  },
   fetch: (url) async {
     expect(url.toString(), 'https://api.github.com/repos/x/y/releases/latest');
     if (json is Exception) throw json;
@@ -63,6 +69,37 @@ void main() {
       expect(UpdateChecker.buildFromTag('v1.0.42'), 42);
       expect(UpdateChecker.buildFromTag('1.0.7'), 7);
       expect(UpdateChecker.buildFromTag('versao-nova'), isNull);
+    });
+
+    test('API falhou: acha a versão pela página releases/latest', () async {
+      final r = await _checker(
+        const HttpException('GitHub respondeu 403'),
+        p: UpdatePlatform.windows,
+        page: Uri.parse('https://github.com/x/y/releases/tag/v1.0.59'),
+      ).latest();
+      expect(r!.build, 59);
+      expect(r.version, '1.0.59');
+      expect(
+        r.download.toString(),
+        'https://github.com/x/y/releases/download/v1.0.59/tdah-windows.zip',
+      );
+    });
+
+    test('os dois caminhos falham: erro com o motivo da API', () async {
+      await expectLater(
+        _checker(const HttpException('GitHub respondeu 403')).latest(),
+        throwsA(
+          isA<UpdateCheckException>().having(
+            (e) => e.reason,
+            'reason',
+            contains('limitou'),
+          ),
+        ),
+      );
+      expect(
+        UpdateChecker.describeError(const HandshakeException('x')),
+        contains('certificado'),
+      );
     });
 
     test('escolhe o arquivo do sistema', () async {
@@ -118,15 +155,21 @@ void main() {
       c.dispose();
     });
 
-    test('sem internet: mostra erro', () async {
+    test('sem internet: mostra o motivo', () async {
       final c = UpdateController(
-        checker: _checker(Exception('offline')),
+        checker: _checker(
+          const SocketException('x', osError: OSError('Host desconhecido')),
+        ),
         installer: _FakeInstaller(),
         currentBuild: 1,
       );
       await c.check();
       expect(c.status, UpdateStatus.error);
-      expect(c.error, contains('internet'));
+      expect(
+        c.error,
+        'Não deu para procurar atualização: sem conexão com o GitHub '
+        '(Host desconhecido).',
+      );
       c.dispose();
     });
 
