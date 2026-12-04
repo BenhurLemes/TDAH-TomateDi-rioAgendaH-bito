@@ -13,6 +13,7 @@ export '../../data/pomodoro_repository.dart' show PomodoroPhase;
 /// Ciclo: foco → pausa curta → foco → … → depois de
 /// [PomodoroSettings.blocksBeforeLongBreak] blocos, pausa longa. A pausa
 /// começa sozinha quando o foco acaba; o próximo foco espera um toque.
+/// Parado, dá para começar uma pausa à mão ([startBreak]).
 /// Os blocos contam de qualquer task: trocar de task não zera o ciclo.
 ///
 /// Guarda só a hora em que a fase termina, então nada se perde se o app
@@ -91,6 +92,20 @@ class PomodoroController extends ChangeNotifier {
         pausedRemaining: () => null,
         // Pular a pausa longa também fecha o ciclo.
         blocksInCycle: phase == PomodoroPhase.pausaLonga ? 0 : null,
+      ),
+    );
+  }
+
+  /// Começa uma pausa à mão (curta ou longa), sem contar bloco de foco.
+  /// Se havia um foco correndo, ele termina sem contar.
+  void startBreak(PomodoroPhase kind) {
+    assert(kind.isBreak);
+    if (!kind.isBreak) return;
+    _set(
+      _copy(
+        phase: kind,
+        endsAt: () => _clock().add(_settings.durationOf(kind)),
+        pausedRemaining: () => null,
       ),
     );
   }

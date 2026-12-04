@@ -175,7 +175,10 @@ class _Hint extends StatelessWidget {
       PomodoroPhase.foco => 'Uma coisa só. Celular longe.',
       PomodoroPhase.pausaCurta => 'Levanta, bebe água, alonga.',
       PomodoroPhase.pausaLonga =>
-        'Você fez ${controller.blocksInCycle} blocos. Descansa de verdade!',
+        controller.blocksInCycle == 0
+            ? 'Descansa de verdade!'
+            : 'Você fez ${controller.blocksInCycle} blocos. '
+                  'Descansa de verdade!',
     };
     return Text(
       text,
@@ -194,13 +197,23 @@ class _Controls extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = controller;
     final buttons = <Widget>[
-      if (c.phase == PomodoroPhase.parado)
+      if (c.phase == PomodoroPhase.parado) ...[
         FilledButton.icon(
           onPressed: c.startFocus,
           icon: const Icon(Icons.play_arrow),
           label: const Text('Começar foco'),
-        )
-      else ...[
+        ),
+        OutlinedButton.icon(
+          onPressed: () => c.startBreak(PomodoroPhase.pausaCurta),
+          icon: const Icon(Icons.local_cafe_outlined),
+          label: Text('Pausa curta (${c.settings.shortBreakMinutes} min)'),
+        ),
+        OutlinedButton.icon(
+          onPressed: () => c.startBreak(PomodoroPhase.pausaLonga),
+          icon: const Icon(Icons.self_improvement),
+          label: Text('Pausa longa (${c.settings.longBreakMinutes} min)'),
+        ),
+      ] else ...[
         if (c.isPaused)
           FilledButton.icon(
             onPressed: c.resume,
