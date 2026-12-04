@@ -113,22 +113,37 @@ class AppPalette {
   static const minIntensity = 0.0;
   static const maxIntensity = 1.4;
 
-  /// Mesmo tema escuro com outra cor base: [hue] é o matiz (0 a 360) e
-  /// [intensity] o quanto de cor (0 = cinza, 1 = como o azul padrão).
-  factory AppPalette.tinted({required double hue, double intensity = 1}) {
+  /// Quanto a luminosidade (HSL) do destaque muda com a profundidade
+  /// máxima (-1 ou 1). O fundo e o texto não mudam.
+  static const depthLift = 0.08;
+
+  /// Mesmo tema escuro com outra cor base: [hue] é o matiz (0 a 360),
+  /// [intensity] o quanto de cor (0 = cinza, 1 = como o azul padrão) e
+  /// [depth] a profundidade do destaque (-1 = mais fundo, como
+  /// azul-marinho; 1 = mais claro, como azul-céu). A profundidade só mexe
+  /// na cor de destaque, então dá para ter vários tons do mesmo azul.
+  factory AppPalette.tinted({
+    required double hue,
+    double intensity = 1,
+    double depth = 0,
+  }) {
     final shift = hue - standardHue;
     final k = intensity.clamp(minIntensity, maxIntensity);
-    if (shift.abs() < 0.01 && (k - 1).abs() < 0.001) return standard;
-    Color t(Color c) {
+    final dl0 = depth.clamp(-1.0, 1.0) * depthLift;
+    if (shift.abs() < 0.01 && (k - 1).abs() < 0.001 && dl0 == 0) {
+      return standard;
+    }
+    Color t(Color c, [double lift = 0]) {
       final hsl = HSLColor.fromColor(c);
       return hsl
           .withHue((hsl.hue + shift) % 360)
           .withSaturation((hsl.saturation * k).clamp(0.0, 1.0))
+          .withLightness((hsl.lightness + lift).clamp(0.0, 1.0))
           .toColor();
     }
 
     const s = standard;
-    return AppPalette(
+    AppPalette build(double dl) => AppPalette(
       background: t(s.background),
       surfaceLowest: t(s.surfaceLowest),
       surfaceLow: t(s.surfaceLow),
@@ -139,11 +154,11 @@ class AppPalette {
       outlineVariant: t(s.outlineVariant),
       text: t(s.text),
       textMuted: t(s.textMuted),
-      primary: t(s.primary),
+      primary: t(s.primary, dl),
       onPrimary: t(s.onPrimary),
-      primaryContainer: t(s.primaryContainer),
+      primaryContainer: t(s.primaryContainer, dl * 0.4),
       onPrimaryContainer: t(s.onPrimaryContainer),
-      inversePrimary: t(s.inversePrimary),
+      inversePrimary: t(s.inversePrimary, dl),
       secondary: t(s.secondary),
       secondaryContainer: t(s.secondaryContainer),
       onSecondaryContainer: t(s.onSecondaryContainer),
@@ -151,6 +166,17 @@ class AppPalette {
       tertiaryContainer: t(s.tertiaryContainer),
       onTertiaryContainer: t(s.onTertiaryContainer),
     );
+
+    // Destaque mais fundo ou mais claro só até onde o contraste deixa:
+    // se apertar (ex.: azul muito intenso e bem fundo), mexe menos.
+    var lift = dl0;
+    var p = build(lift);
+    while (!p._comfortable && lift.abs() > 0.005) {
+      lift -= lift.sign * 0.01;
+      if (lift.abs() < 0.01) lift = 0;
+      p = build(lift);
+    }
+    return p;
   }
 
   /// Quanto os fundos clareiam (luminosidade HSL) com a claridade máxima.

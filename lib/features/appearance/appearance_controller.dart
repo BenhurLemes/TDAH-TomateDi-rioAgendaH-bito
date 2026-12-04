@@ -96,7 +96,11 @@ class AppearanceController extends ChangeNotifier {
     if (force || tint != _tint || _theme == null) {
       _base = tint == null
           ? AppPalette.standard
-          : AppPalette.tinted(hue: tint.hue, intensity: tint.intensity);
+          : AppPalette.tinted(
+              hue: tint.hue,
+              intensity: tint.intensity,
+              depth: tint.depth,
+            );
     }
     _tint = tint;
     _level = level;

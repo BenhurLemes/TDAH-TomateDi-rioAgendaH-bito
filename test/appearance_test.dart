@@ -62,8 +62,18 @@ void main() {
     );
     await tester.tap(find.text('Cor do app'));
     await tester.pumpAndSettle();
-    expect(find.text('Cores prontas'.toUpperCase()), findsOneWidget);
+    expect(find.text('Tons de azul'.toUpperCase()), findsOneWidget);
+    expect(find.text('Outras cores'.toUpperCase()), findsOneWidget);
 
+    await tester.tap(find.text('Cobalto'));
+    await tester.pump();
+    expect(
+      appearance.tint,
+      const AppTint(hue: 229, intensity: 1.4, depth: 0.3),
+    );
+
+    await tester.ensureVisible(find.text('Verde'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Verde'));
     await tester.pump();
     expect(appearance.tint?.hue, 145);
@@ -89,6 +99,38 @@ void main() {
     sync.dispose();
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(db.close);
+  });
+
+  test('tons de azul são azuis, diferentes entre si e legíveis', () {
+    final seen = <Color>{};
+    for (final (name, tint) in bluePresets) {
+      final p = tint == null
+          ? AppPalette.standard
+          : AppPalette.tinted(
+              hue: tint.hue,
+              intensity: tint.intensity,
+              depth: tint.depth,
+            );
+      final hue = HSLColor.fromColor(p.primary).hue;
+      expect(hue, inInclusiveRange(185, 245), reason: name);
+      expect(seen.add(p.primary), isTrue, reason: name);
+      expect(contrastRatio(p.text, p.surface), greaterThan(7), reason: name);
+      expect(
+        contrastRatio(p.primary, p.background),
+        greaterThan(4.5),
+        reason: name,
+      );
+      expect(
+        contrastRatio(p.onPrimary, darkFill(p.primary)),
+        greaterThan(4.5),
+        reason: name,
+      );
+      expect(
+        contrastRatio(p.onPrimaryContainer, p.primaryContainer),
+        greaterThan(4.5),
+        reason: name,
+      );
+    }
   });
 
   test('claridade pelo horário segue o relógio e fica salva', () async {

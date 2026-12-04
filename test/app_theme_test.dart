@@ -46,34 +46,48 @@ void main() {
 
     for (var hue = 0; hue < 360; hue += 5) {
       for (final k in [0.0, 0.5, 1.0, AppPalette.maxIntensity]) {
-        final p = AppPalette.tinted(hue: hue.toDouble(), intensity: k);
-        final s = buildAppTheme(p).colorScheme;
-        final why = 'tom $hue, intensidade $k';
-        expect(s.brightness, Brightness.dark, reason: why);
-        expect(p.background.computeLuminance(), lessThan(0.02), reason: why);
-        expect(p.text, isNot(const Color(0xFFFFFFFF)), reason: why);
-        expect(contrast(p.text, p.surface), greaterThan(7), reason: why);
-        expect(contrast(p.textMuted, p.surface), greaterThan(4.5), reason: why);
-        // Nada de letra escura: o texto sobre cor cheia é claro e a cor
-        // por baixo é que escurece.
-        expect(p.onPrimary.computeLuminance(), greaterThan(0.5), reason: why);
-        expect(p.onPrimary, isNot(const Color(0xFFFFFFFF)), reason: why);
-        expect(
-          contrast(s.onPrimary, s.primaryFill),
-          greaterThan(4.5),
-          reason: why,
-        );
-        expect(contrast(s.onError, s.errorFill), greaterThan(4.5), reason: why);
-        expect(
-          contrast(p.onPrimaryContainer, p.primaryContainer),
-          greaterThan(4.5),
-          reason: why,
-        );
-        expect(
-          contrast(p.primary, p.background),
-          greaterThan(4.5),
-          reason: why,
-        );
+        for (final depth in [-1.0, 0.0, 1.0]) {
+          final p = AppPalette.tinted(
+            hue: hue.toDouble(),
+            intensity: k,
+            depth: depth,
+          );
+          final s = buildAppTheme(p).colorScheme;
+          final why = 'tom $hue, intensidade $k, profundidade $depth';
+          expect(s.brightness, Brightness.dark, reason: why);
+          expect(p.background.computeLuminance(), lessThan(0.02), reason: why);
+          expect(p.text, isNot(const Color(0xFFFFFFFF)), reason: why);
+          expect(contrast(p.text, p.surface), greaterThan(7), reason: why);
+          expect(
+            contrast(p.textMuted, p.surface),
+            greaterThan(4.5),
+            reason: why,
+          );
+          // Nada de letra escura: o texto sobre cor cheia é claro e a cor
+          // por baixo é que escurece.
+          expect(p.onPrimary.computeLuminance(), greaterThan(0.5), reason: why);
+          expect(p.onPrimary, isNot(const Color(0xFFFFFFFF)), reason: why);
+          expect(
+            contrast(s.onPrimary, s.primaryFill),
+            greaterThan(4.5),
+            reason: why,
+          );
+          expect(
+            contrast(s.onError, s.errorFill),
+            greaterThan(4.5),
+            reason: why,
+          );
+          expect(
+            contrast(p.onPrimaryContainer, p.primaryContainer),
+            greaterThan(4.5),
+            reason: why,
+          );
+          expect(
+            contrast(p.primary, p.background),
+            greaterThan(4.5),
+            reason: why,
+          );
+        }
       }
     }
   });
