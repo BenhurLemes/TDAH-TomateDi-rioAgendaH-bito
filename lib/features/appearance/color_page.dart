@@ -5,11 +5,22 @@ import '../../ui/app_theme.dart';
 import '../../ui/widgets.dart';
 import 'appearance_controller.dart';
 
-/// Cores prontas: tons suaves, todos no mesmo tema escuro. `null` é o azul
-/// padrão.
-const colorPresets = <(String, AppTint?)>[
+/// Tons de azul prontos: do celeste ao anil, do acinzentado ao vivo. `null`
+/// é o azul padrão.
+const bluePresets = <(String, AppTint?)>[
   ('Azul', null),
+  ('Celeste', AppTint(hue: 197, intensity: 1.05, depth: 1)),
+  ('Céu', AppTint(hue: 205, intensity: 1.2, depth: 0.5)),
+  ('Aço', AppTint(hue: 208, intensity: 0.55)),
+  ('Ardósia', AppTint(hue: 220, intensity: 0.35, depth: -0.4)),
+  ('Azul vivo', AppTint(hue: 215, intensity: 1.4, depth: 0.2)),
+  ('Cobalto', AppTint(hue: 229, intensity: 1.4, depth: 0.3)),
+  ('Marinho', AppTint(hue: 218, intensity: 0.9, depth: -1)),
   ('Índigo', AppTint(hue: 238)),
+];
+
+/// Outras cores prontas: tons suaves, todos no mesmo tema escuro.
+const colorPresets = <(String, AppTint?)>[
   ('Roxo', AppTint(hue: 268)),
   ('Rosa', AppTint(hue: 330, intensity: 0.85)),
   ('Terracota', AppTint(hue: 14, intensity: 0.85)),
@@ -51,6 +62,9 @@ class _Body extends StatelessWidget {
     final tint = controller.tint;
     final hue = tint?.hue ?? AppPalette.standardHue;
     final intensity = tint?.intensity ?? 1.0;
+    final depth = tint?.depth ?? 0.0;
+    AppTint tweak({double? h, double? k, double? d}) =>
+        AppTint(hue: h ?? hue, intensity: k ?? intensity, depth: d ?? depth);
 
     return ListView(
       padding: withSystemBottom(
@@ -71,25 +85,10 @@ class _Body extends StatelessWidget {
             ),
           ),
         ),
-        const SectionLabel('Cores prontas'),
-        Wrap(
-          spacing: Space.sm,
-          runSpacing: Space.sm,
-          children: [
-            for (final (name, preset) in colorPresets)
-              _Swatch(
-                name: name,
-                palette: preset == null
-                    ? AppPalette.standard
-                    : AppPalette.tinted(
-                        hue: preset.hue,
-                        intensity: preset.intensity,
-                      ),
-                selected: preset == tint,
-                onTap: () => controller.choose(preset),
-              ),
-          ],
-        ),
+        const SectionLabel('Tons de azul'),
+        _Presets(controller: controller, presets: bluePresets),
+        const SectionLabel('Outras cores'),
+        _Presets(controller: controller, presets: colorPresets),
         const SectionLabel('Personalizar'),
         Card(
           margin: EdgeInsets.zero,
@@ -111,10 +110,8 @@ class _Body extends StatelessWidget {
                   value: hue,
                   max: 359,
                   label: 'Tom',
-                  onChanged: (v) =>
-                      controller.preview(AppTint(hue: v, intensity: intensity)),
-                  onChangeEnd: (v) =>
-                      controller.choose(AppTint(hue: v, intensity: intensity)),
+                  onChanged: (v) => controller.preview(tweak(h: v)),
+                  onChangeEnd: (v) => controller.choose(tweak(h: v)),
                 ),
                 Text('Intensidade', style: theme.textTheme.titleSmall),
                 Slider(
@@ -124,15 +121,38 @@ class _Body extends StatelessWidget {
                     AppPalette.maxIntensity,
                   ),
                   max: AppPalette.maxIntensity,
-                  onChanged: (v) =>
-                      controller.preview(AppTint(hue: hue, intensity: v)),
-                  onChangeEnd: (v) =>
-                      controller.choose(AppTint(hue: hue, intensity: v)),
+                  onChanged: (v) => controller.preview(tweak(k: v)),
+                  onChangeEnd: (v) => controller.choose(tweak(k: v)),
                 ),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     for (final t in ['Cinza', 'Mais cor'])
+                      Text(
+                        t,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: Space.md),
+                Text('Profundidade', style: theme.textTheme.titleSmall),
+                Slider(
+                  key: const Key('cor-profundidade'),
+                  value: depth.clamp(-1.0, 1.0),
+                  min: -1,
+                  max: 1,
+                  onChanged: (v) => controller.preview(tweak(d: v)),
+                  onChangeEnd: (v) => controller.choose(tweak(d: v)),
+                ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    for (final t in [
+                      'Mais fundo (marinho)',
+                      'Mais claro (céu)',
+                    ])
                       Text(
                         t,
                         style: theme.textTheme.labelSmall?.copyWith(
@@ -305,6 +325,37 @@ class _DayStrip extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Grade de cores prontas; a escolhida fica marcada.
+class _Presets extends StatelessWidget {
+  const _Presets({required this.controller, required this.presets});
+
+  final AppearanceController controller;
+  final List<(String, AppTint?)> presets;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: Space.sm,
+      runSpacing: Space.sm,
+      children: [
+        for (final (name, preset) in presets)
+          _Swatch(
+            name: name,
+            palette: preset == null
+                ? AppPalette.standard
+                : AppPalette.tinted(
+                    hue: preset.hue,
+                    intensity: preset.intensity,
+                    depth: preset.depth,
+                  ),
+            selected: preset == controller.tint,
+            onTap: () => controller.choose(preset),
+          ),
+      ],
     );
   }
 }
