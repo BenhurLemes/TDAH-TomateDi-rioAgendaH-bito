@@ -81,6 +81,16 @@ void main() {
     expect(pomodoro.phase, PomodoroPhase.foco);
 
     pomodoro.stop();
+    await settle(tester);
+    // Parado, dá para começar uma pausa curta à mão.
+    await tester.ensureVisible(find.text('Pausa curta (5 min)'));
+    await settle(tester);
+    await tester.tap(find.text('Pausa curta (5 min)'));
+    await settle(tester);
+    expect(pomodoro.phase, PomodoroPhase.pausaCurta);
+    expect(find.text('05:00'), findsWidgets);
+
+    pomodoro.stop();
     await tester.runAsync(pomodoro.flush);
     await tester.pumpWidget(const SizedBox());
     pomodoro.dispose();

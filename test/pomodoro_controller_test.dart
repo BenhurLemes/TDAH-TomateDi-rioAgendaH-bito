@@ -166,6 +166,43 @@ void main() {
     expect(c.remaining, const Duration(minutes: 25));
   });
 
+  test('pausa curta à mão: não conta bloco e volta a parado', () async {
+    final id = await tasks.add(title: 'ler');
+    final c = make();
+    await c.load();
+    c.selectTask(id);
+    c.startBreak(PomodoroPhase.pausaCurta);
+    expect(c.phase, PomodoroPhase.pausaCurta);
+    expect(c.remaining, const Duration(minutes: 5));
+    final ended = <PomodoroPhase>[];
+    c.phaseEnded.listen(ended.add);
+    now = now.add(const Duration(minutes: 5));
+    c.tick();
+    await c.flush();
+    expect(c.phase, PomodoroPhase.parado);
+    expect(c.blocksInCycle, 0);
+    expect(await blocksOf(id), 0);
+    await Future<void>.delayed(Duration.zero);
+    expect(ended, [PomodoroPhase.pausaCurta]);
+  });
+
+  test('pausa longa à mão fecha o ciclo', () async {
+    await repo.saveSettings(const PomodoroSettings(blocksBeforeLongBreak: 3));
+    final c = make();
+    await c.load();
+    c.startFocus();
+    now = now.add(const Duration(minutes: 25));
+    c.tick();
+    c.stop();
+    expect(c.blocksInCycle, 1);
+    c.startBreak(PomodoroPhase.pausaLonga);
+    expect(c.remaining, const Duration(minutes: 15));
+    now = now.add(const Duration(minutes: 15));
+    c.tick();
+    expect(c.phase, PomodoroPhase.parado);
+    expect(c.blocksInCycle, 0);
+  });
+
   test('ajustes ficam salvos', () async {
     final c = make();
     await c.load();
